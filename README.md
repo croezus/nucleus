@@ -7,10 +7,15 @@ Hey all, I'm paintedblacknails, co-dev and main "advisor" to croezus. I'm a long
 Throughout my entire "career" in Nuclear Option, it's always bothered me how brainless the bots are. PvE servers were always underwhelming, bots fly with no goals, no cohesion other than to do whatever their loadout allows them to (which isn't made any better due from the fact they carry absolutely random loadouts unless predefined). For this reason almost all of my time has been spent in PvP, where players are able to fly smarter, more dynamically, more competitively. It's nearly impossible for for a player to lose in a match of PvE unless they don't understand the game or the mission is stacked against them.
 
 Therefore, we've created this mod in mind to drastically overhaul the AI of nuclear option!
+
 Individually, the AI now flies much more intelligently, with a number of new skills, and can path-find around threats instead of flying directly into them.
+
 Now new is the **faction-wide AI Director**, which plans sorties, loadouts, missions, and much more in order to make sure that the overhauled bots fly planned and cohesively! 
+
 A common flaw of the vanilla AI is that they're only able to fly within whatever's in the faction reserves, while players have their own balance to purchase whichever airframes they'd like. Now, the **AI Director also has it's own wallet!** It's now able to purchase it's own airframes through the money it's given, profit off of kills it's given, and fill roles it wouldn't have filled with the reserves it was given! Depending on the AI Director's wallet, it's also able to balance it's own purchases, going for higher tier when rich, and avoiding spending money and reserving when poor.
+
 Also new is a **fully fledged AI Logistics system!** Integrated with the AI director, AI Logistics will launch flights to haul cargo wherever it's needed. AI Logistics is able to recognize what's missing at an airbase, not just destroyed buildings, but also air defense layers, and the units that make them up! AI Logistics can also upgrade existing defenses at an airbase; you'll find more than just airdroppable vehicles at reinforced bases. **AI Logistics also has it's own separate AI slots**, so players can continue to take up the more fun roles and gameplay while leaving the more boring stuff to bots.
+
 Finally, the mod is **completely vanilla comparable!** Only the host needs to download the mod for it to be playable by vanilla clients, meaning independent hosts and dedicated servers alike can install the mod and not worry about compatibility!
 
 ## Some features
@@ -45,9 +50,13 @@ some missions include: the following:
 Honestly, most design philosophy notes were in the introduction...
 
 As you've probably read in the introduction, I have a lot of experience in Nuclear Option. Therefore, the contents of this mod are trained and intended to fly competitively as would a high level player would! The intended experience is to have ai at ~3.5-4.0 skill, but if you find the bots too difficult, you can lower the skill in the config settings!
+
 This mod was based off of the great work of the AI in Falcon 4.0! The systems we have researched are over 28 years old (1998), and work incredibly! Highly recommend you try Falcon BMS if you're into flight-simming! No code is reused from Falcon 4.0
+
 While at the time of writing, this mod is still work in progress and needs a ton of polish until we can create what we consider a finished product, I'm extremely proud of how far this mod has come, and we need your help to get feedback to polish even better!
+
 I will not try to hide that this mod is vibe coded. However, we wish to create a quality mod with the utmost in attention to detail and effort (which is also why I wanted to specifically write this description!) This mod has been rigorously designed and tested to ensure the human touch stays! 
+
 As read before, this is completely vanilla compatible! My final wish is to see the large dedicated servers utilizing this mod, where large scale teamplay is truly useful
 
 ## How to Install
