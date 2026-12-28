@@ -16,7 +16,7 @@ A common flaw of the vanilla AI is that they're only able to fly within whatever
 
 Also new is a **fully fledged AI Logistics system!** Integrated with the AI director, AI Logistics will launch flights to haul cargo wherever it's needed. AI Logistics is able to recognize what's missing at an airbase, not just destroyed buildings, but also air defense layers, and the units that make them up! AI Logistics can also upgrade existing defenses at an airbase; you'll find more than just airdroppable vehicles at reinforced bases. **AI Logistics also has it's own separate AI slots**, so players can continue to take up the more fun roles and gameplay while leaving the more boring stuff to bots.
 
-Finally, the mod is **completely vanilla comparable!** Only the host needs to download the mod for it to be playable by vanilla clients, meaning independent hosts and dedicated servers alike can install the mod and not worry about compatibility!
+Finally, the mod is **completely vanilla compatible!** Only the host needs to download the mod for it to be playable by vanilla clients, meaning independent hosts and dedicated servers alike can install the mod and not worry about compatibility!
 
 ## Some other features
 
