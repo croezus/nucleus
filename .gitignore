@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+logs/
+.vs/
+*.user
+local.props
+*.dll
+*.pdb
+*.zip
