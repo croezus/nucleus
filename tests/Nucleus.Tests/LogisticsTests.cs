@@ -63,6 +63,10 @@ namespace Nucleus.Tests
             var assigned = baseRadar;
             assigned.AlreadyAssigned = true;
             Assert.False(LogisticsPlanner.IsEligibleGround(in assigned, GroundRole.Radar));
+
+            var rearming = baseRadar; // IA5
+            rearming.OnRearmTrip = true;
+            Assert.False(LogisticsPlanner.IsEligibleGround(in rearming, GroundRole.Radar));
         }
 
         [Fact]

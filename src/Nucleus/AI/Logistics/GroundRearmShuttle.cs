@@ -93,6 +93,10 @@ namespace Nucleus.AI.Logistics
             }
 
             UpdateActive(hq, rmc, now);
+            if (ImprovedAiCompat.OwnsGroundRearm)
+            {
+                return; // IA4: that mod drives vehicles to ammunition itself; a trip already begun ends normally
+            }
             AssignNew(hq, rmc, now, assignedGroundIds, hasDryPath);
         }
 

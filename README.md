@@ -69,6 +69,9 @@ Ctrl + Shift + a key:
 Mods that also change the AI pilots will conflict. CNO-EVIL is detected, and Nucleus then uses numbers that fit its
 radar and countermeasure rules.
 
+Improved AI is detected too: it then rearms the ground vehicles, and Nucleus does not. For the aircraft you also need a
+version of Improved AI that knows Nucleus. The two have not been tested together in a match yet.
+
 ## Reporting a bug
 
 Feedback on these first versions is very welcome. The mod records each match on your PC, so a report can show what the

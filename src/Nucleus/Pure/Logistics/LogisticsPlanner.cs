@@ -71,7 +71,7 @@ namespace Nucleus.Pure.Logistics
         /// <summary>
         /// True when a ground vehicle is eligible to be dispatched for a logistics need.
         /// Strictly excludes vehicles already on hold-position, player-commanded, slung, immobile,
-        /// serving a Stratolance battery, or already assigned to another logistics task.
+        /// serving a Stratolance battery, already assigned to another logistics task, or driven to ammunition by another mod (IA5).
         /// </summary>
         public static bool IsEligibleGround(in GroundCandidate c, GroundRole neededRole)
         {
@@ -83,7 +83,7 @@ namespace Nucleus.Pure.Logistics
             {
                 return false;
             }
-            if (c.HoldPosition || c.PlayerCommanded || c.Slung || !c.Mobile || c.ServingBattery || c.AlreadyAssigned)
+            if (c.HoldPosition || c.PlayerCommanded || c.Slung || !c.Mobile || c.ServingBattery || c.AlreadyAssigned || c.OnRearmTrip)
             {
                 return false;
             }

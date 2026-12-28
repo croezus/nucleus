@@ -152,6 +152,8 @@ namespace Nucleus.Pure.Logistics
         public bool Slung;
         public bool Mobile;
         public bool ServingBattery;
+        /// <summary>IA5: another mod drives it to ammunition now.</summary>
+        public bool OnRearmTrip;
         public bool AlreadyAssigned;
         public AdRole AdRoles;
     }

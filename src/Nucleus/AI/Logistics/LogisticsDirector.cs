@@ -721,6 +721,7 @@ namespace Nucleus.AI.Logistics
                     Slung = gv.IsSlung(),
                     Mobile = LogisticsCatalog.IsMobile(gv),
                     ServingBattery = serving,
+                    OnRearmTrip = ImprovedAiCompat.IsOnRearmTrip(gv),
                     AlreadyAssigned = AssignedGroundIds.Contains(pid.Id)
                         || (GroundRetryAt.TryGetValue(pid.Id, out double retryAt) && now < retryAt),
                     AdRoles = LogisticsCatalog.AdRolesOf(gv.definition),

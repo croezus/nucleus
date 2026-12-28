@@ -186,6 +186,7 @@ namespace Nucleus
             AI.Assist.SpoofKill.Reset();
             AI.Brain.RadarDefence.Reset();
             CnoEvilCompat.ResetScene();
+            ImprovedAiCompat.ResetScene();
             PatchGuard.Reset();
             ModLog.ResetScene();
             UnityLogCapture.ResetScene();

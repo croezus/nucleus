@@ -112,6 +112,7 @@ namespace Nucleus.AI.Brain
                 if (a.IsServer && RpcToggleRadarMethod != null)
                 {
                     RpcToggleRadarMethod.Invoke(a, new object[] { active });
+                    a.radar.activated = active; // the RPC runs here only with a local client (a host), not on a server without one
                 }
                 else
                 {
