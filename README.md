@@ -1,5 +1,5 @@
 # NUCLEUS
-An extensive AI overhaul mod for AI in Nuclear Option
+An extensive AI overhaul mod for bots in Nuclear Option
 
 ## An Introduction
 Hey all, I'm paintedblacknails, co-dev and main "advisor" to croezus. I'm a longtime player of Nuclear Option, with 1673.5 hours of gameplay at time of writing, and originally starting nearly 2 years ago around January-Febuary 2024 (you may remember under my previous name "drunk driving compilation #42", though you can probably guess why I don't use it anymore). I've also participated and won numerous NOCS tournaments with my team Battery Acid, have created multiple liveries with thousands of subscribers, created textures and did advisory for Primeva 2082, and now doing code reviewer work for NOMNOM. Needless to say I've been around the block (sorry now this reads like i have a huge ego)
