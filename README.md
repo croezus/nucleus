@@ -7,7 +7,9 @@ Hey all, I'm paintedblacknails, co-dev and main "advisor" to croezus. I'm a long
 Throughout my entire "career" in Nuclear Option, it's always bothered me how brainless the bots are. PvE servers were always underwhelming, bots fly with no goals, no cohesion other than to do whatever their loadout allows them to (which isn't made any better due from the fact they carry absolutely random loadouts unless predefined). For this reason almost all of my time has been spent in PvP, where players are able to fly smarter, more dynamically, more competitively. It's nearly impossible for for a player to lose in a match of PvE unless they don't understand the game or the mission is stacked against them.
 
 Therefore, we've created this mod in mind to drastically overhaul the AI of nuclear option!
+
 ##Main Features
+
 Individually, the AI now flies much more intelligently, with a number of new skills, and can path-find around threats instead of flying directly into them.
 
 Now new is the **faction-wide AI Director**, which plans sorties, loadouts, missions, and much more in order to make sure that the overhauled bots fly planned and cohesively! 
