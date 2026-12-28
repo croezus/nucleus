@@ -1,42 +1,68 @@
-# Nucleus
+# NUCLEUS
+An extensive AI overhaul mod for AI in Nuclear Option
 
-AI overhaul for **Nuclear Option** (game version 0.35): smarter pilots, coordinated air operations and a faction
-director that runs the war. A [BepInEx](https://github.com/BepInEx/BepInEx) 5 mod.
+## An Introduction
+Hey all, I'm paintedblacknails, co-dev and main "advisor" to croezus. I'm a longtime player of Nuclear Option, with 1673.5 hours of gameplay at time of writing, and originally starting nearly 2 years ago around January-Febuary 2024 (you may remember under my previous name "drunk driving compilation #42", though you can probably guess why I don't use it anymore). I've also participated and won numerous NOCS tournaments with my team Battery Acid, have created multiple liveries with thousands of subscribers, created textures and did advisory for Primeva 2082, and now doing code reviewer work for NOMNOM. Needless to say I've been around the block (sorry now this reads like i have a huge ego)
 
-## What it does
+Throughout my entire "career" in Nuclear Option, it's always bothered me how brainless the bots are. PvE servers were always underwhelming, bots fly with no goals, no cohesion other than to do whatever their loadout allows them to (which isn't made any better due from the fact they carry absolutely random loadouts unless predefined). For this reason almost all of my time has been spent in PvP, where players are able to fly smarter, more dynamically, more competitively. It's nearly impossible for for a player to lose in a match of PvE unless they don't understand the game or the mission is stacked against them.
 
-**Pilots.** Every AI plane gets a new pilot brain with a skill from 0 to 4.
+Therefore, we've created this mod in mind to drastically overhaul the AI of nuclear option!
+Individually, the AI now flies much more intelligently, with a number of new skills, and can path-find around threats instead of flying directly into them.
+Now new is the **faction-wide AI Director**, which plans sorties, loadouts, missions, and much more in order to make sure that the overhauled bots fly planned and cohesively! 
+A common flaw of the vanilla AI is that they're only able to fly within whatever's in the faction reserves, while players have their own balance to purchase whichever airframes they'd like. Now, the **AI Director also has it's own wallet!** It's now able to purchase it's own airframes through the money it's given, profit off of kills it's given, and fill roles it wouldn't have filled with the reserves it was given! Depending on the AI Director's wallet, it's also able to balance it's own purchases, going for higher tier when rich, and avoiding spending money and reserving when poor.
+Also new is a **fully fledged AI Logistics system!** Integrated with the AI director, AI Logistics will launch flights to haul cargo wherever it's needed. AI Logistics is able to recognize what's missing at an airbase, not just destroyed buildings, but also air defense layers, and the units that make them up! AI Logistics can also upgrade existing defenses at an airbase; you'll find more than just airdroppable vehicles at reinforced bases. **AI Logistics also has it's own separate AI slots**, so players can continue to take up the more fun roles and gameplay while leaving the more boring stuff to bots.
+Finally, the mod is **completely vanilla comparable!** Only the host needs to download the mod for it to be playable by vanilla clients, meaning independent hosts and dedicated servers alike can install the mod and not worry about compatibility!
 
-- Dogfights with energy management, guns, and fights beyond visual range.
-- Missile defence: notching, last-ditch breaks, flares and chaff.
-- Own eyes and memory: a pilot can lose sight of you.
-- Leaves the fight when out of fuel or weapons, damaged, or losing. Flies in two-ship elements.
+## Some features
 
-**Faction director.** Each side plans its air war instead of launching random aircraft.
+ If I were to list the entire feature-list, it absolutely would not fit within this description!
+Therefore, here's a few standout ones:
 
-- Strike, CAP, intercept, SEAD, jamming and AWACS sorties, grouped into packages with loadouts for the task.
-- A risk map of enemy air defence, with routes around it and low flying behind terrain.
-- An economy: aircraft and weapons cost money, and the director weighs what a sortie is worth.
+- Generally much more intelligent decision-making for individual AI
+- The ability for aircraft to take stealth loadouts to do deep strikes
+- Stratobombing
+- Preflaring
+- A risk map based on numerous factors like like air defence, aircraft, radar/detection, altitude, and terrain masking that allows AI to path-find around threats
 
-## Install
+an AI director that manages the entire faction (bots) for cohesiveness by:
+- Creating individual missions, then creating sorties with dynamic loadouts to execute them
+some missions include: the following:
+- Proper AWACs high altitude loitering behavior (very proud of this!!)
+- Requests for standoff jamming
+- Strike missions on HVTs
+- CAP flights and area defence
+- Active interception of enemies
+- Long range scimitar interception of enemy AWACS
 
-1. Install BepInEx 5 (x64) for Nuclear Option and start the game once.
+- The ability to manage money, taking profits from kills and other actions just like players, and using them to buy it's own airframes 
+- AI logistics, that not only repairs airbases but also recognizes what units are missing so it can both fill holes and upgrade existing defenses
+- Separate logistics AI slots, so AI can do more boring stuff like capturing while players can have fun doing combat
+- Piledriver Interception for AI Mercator lasers
+- Extremely short takeoffs and landings with AI Mercator
+
+## Our Design Philosophy, and other notes (unfinished for now)
+
+Honestly, most design philosophy notes were in the introduction...
+
+As you've probably read in the introduction, I have a lot of experience in Nuclear Option. Therefore, the contents of this mod are trained and intended to fly competitively as would a high level player would! The intended experience is to have ai at ~3.5-4.0 skill, but if you find the bots too difficult, you can lower the skill in the config settings!
+This mod was based off of the great work of the AI in Falcon 4.0! The systems we have researched are over 28 years old (1998), and work incredibly! Highly recommend you try Falcon BMS if you're into flight-simming! No code is reused from Falcon 4.0
+While at the time of writing, this mod is still work in progress and needs a ton of polish until we can create what we consider a finished product, I'm extremely proud of how far this mod has come, and we need your help to get feedback to polish even better!
+I will not try to hide that this mod is vibe coded. However, we wish to create a quality mod with the utmost in attention to detail and effort (which is also why I wanted to specifically write this description!) This mod has been rigorously designed and tested to ensure the human touch stays! 
+As read before, this is completely vanilla compatible! My final wish is to see the large dedicated servers utilizing this mod, where large scale teamplay is truly useful
+
+## How to Install
+
+1. Install [BepInEx](https://github.com/BepInEx/BepInEx) (x64) for Nuclear Option
 2. Download `Nucleus-<version>.zip` from Releases and unpack it into the game folder.
    The result is `BepInEx/plugins/Nucleus/Nucleus.dll`.
-3. Start the game.
+3. Start the game!
 
 To remove the mod, delete `BepInEx/plugins/Nucleus`.
 
-## Multiplayer
+## Some Settings
 
-- The AI runs on the host or the dedicated server, so only the server needs the mod. Players without it can join.
-- A player who has the mod can also open the debug overlay and the map layers of the server, which show the plans of
-  both sides. For a competitive server set `Net / ClientDebug` to `Spectators` or `Off`.
-- On a server without the mod the AI stays vanilla.
-
-## Settings
-
-File: `BepInEx/config/com.projectnucleus.ai.cfg`. Every key has a description, and most apply without a restart.
+File: `BepInEx/config/com.projectnucleus.ai.cfg`. Most apply without a restart!
+You may find https://github.com/BepInEx/BepInEx.ConfigurationManager useful!
 
 | Section | Key | Default | Effect |
 |---|---|---|---|
@@ -47,10 +73,6 @@ File: `BepInEx/config/com.projectnucleus.ai.cfg`. Every key has a description, a
 | Assist | SpoofDelete | true | A bot's deliberate advantage: a missile it has clearly defeated is removed. |
 | Net | ClientDebug | All | Server: which players with the mod may see the debug data: `Off`, `Spectators`, `All`. |
 | Net | RequireMod | false | Server: refuse players without the mod. |
-
-> **Note on difficulty.** By default every AI pilot is an ace: skill 3.5 of 4, a little more or less for each pilot.
-> The game's own normal skill is 1. If the bots are too strong, lower `Tactics.Skill / Base`: 2 is a strong pilot, 1 a
-> normal one. Set it to -1 to use exactly the skill that the mission gives each aircraft.
 
 ### Hotkeys
 
@@ -66,21 +88,19 @@ Ctrl + Shift + a key:
 
 ## Other mods
 
-Mods that also change the AI pilots will conflict. CNO-EVIL is detected, and Nucleus then uses numbers that fit its
-radar and countermeasure rules.
+Mods that also change the AI pilots will conflict! 
 
-Improved AI is detected too: it then rearms the ground vehicles, and Nucleus does not. For the aircraft you also need a
-version of Improved AI that knows Nucleus. The two have not been tested together in a match yet.
+CNO-EVIL is supported by Nucleus!
 
-## Reporting a bug
+Improved AI is detected too: it then rearms the ground vehicles, and Nucleus does not. For the aircraft you also need a version of Improved AI that knows Nucleus. The two have not been tested together in a match yet.
 
-Feedback on these first versions is very welcome. The mod records each match on your PC, so a report can show what the
-AI was thinking. Nothing is sent anywhere by itself.
+## Reporting a bug & providing feedback
 
-1. Press Ctrl + Shift + B when it happens. This marks the moment in the log.
-2. Open an issue with the version, the mission, what you saw and what you expected.
-3. Attach the files of that match from `BepInEx/Nucleus logs/logs` (sort by date; zip them). In multiplayer the useful
-   files are the ones of the host or server. They can contain player names.
+Feedback is HIGHLY IN NEED! Not just in bugs, but also general! Here's how you 
+
+1. Press Ctrl + Shift + B to create a bookmark. This creates a reference point in the logs for a specific unit at a specific time. Remember the bookmark number, or open the debug overlay (Ctrl + Shift + B) and go to system to view your previously made bookmarks.
+2. Open an issue with the version, the mission, what you saw and what you expected for bugs, or in general what feedback you would like to provide! Remember to attach the bookmark number!
+3. Attach the files of that match from `BepInEx/Nucleus logs/logs` (sort by date; zip them). In multiplayer the useful files are the ones of the host or server. They can contain player names.
 
 To turn the recording off, set `Trace / Enabled` and `Recorder / Enabled` to `false`.
 
