@@ -118,8 +118,8 @@ To turn the recording off, set `Trace / Enabled` and `Recorder / Enabled` to `fa
 Needs the .NET SDK (8 or newer) and the game with BepInEx installed.
 
 1. Copy `local.props.example` to `local.props` and set your game folder.
-2. `dotnet build src/Nucleus/Nucleus.csproj -c Release`. The result is `obj/check/Nucleus.dll`.
-3. `dotnet test tests/Nucleus.Tests` runs the unit tests; they do not need the game.
+2. `dotnet build Nucleus.csproj -c Release`. The result is `obj/check/Nucleus.dll`.
+3. `dotnet test Tests` runs the unit tests; they do not need the game.
 
 Comments in the code sometimes refer to internal design notes that are not part of this repository.
 
