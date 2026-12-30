@@ -112,7 +112,7 @@ namespace Nucleus.Patches
     /// Applies the active formation lateral offset during paired landings on <c>AutopilotPlane.AutoAim</c> (the base
     /// <c>Autopilot.AutoAim</c> is an empty virtual that no override calls; a reference class —
     /// never Harmony-patch methods on <c>readonly struct Airbase.Runway.RunwayUsage</c>, which crashes Mono JIT).
-    /// Also the higher nose of a quick takeoff (QT1).
+    /// Also the higher nose of a quick takeoff (QT1) and the height of the aim point on the landing roll (LA4).
     /// </summary>
     [HarmonyPatch(typeof(AutopilotPlane), nameof(AutopilotPlane.AutoAim), new[]
     {
@@ -121,12 +121,16 @@ namespace Nucleus.Patches
     })]
     internal static class LandingAutoAimOffsetPatch
     {
-        private static void Prefix(ref GlobalPosition toDestination)
+        private static void Prefix(ref GlobalPosition toDestination, Aircraft ___aircraft)
         {
             Vector3 off = RunwayControl.ActiveLandingOffset + QuickTakeoff.ActivePull;
             if (off.sqrMagnitude > 0.01f)
             {
                 toDestination += off;
+            }
+            if (!float.IsNaN(RunwayControl.ActiveRolloutRise) && ___aircraft != null)
+            {
+                toDestination.y = ___aircraft.GlobalPosition().y + RunwayControl.ActiveRolloutRise; // LA4
             }
         }
     }
@@ -213,13 +217,13 @@ namespace Nucleus.Patches
         }
     }
 
-    /// <summary><c>AIPilotLandingState.FixedUpdateState</c>: formation lane offset for paired landings, the flare (LA2) and the approach check (LA1).</summary>
+    /// <summary><c>AIPilotLandingState.FixedUpdateState</c>: formation lane offset for paired landings, the flare (LA2), the approach check (LA1), the landing roll (LA4) and the change to unloading where it stopped (LR16).</summary>
     [HarmonyPatch(typeof(AIPilotLandingState), nameof(AIPilotLandingState.FixedUpdateState))]
     internal static class LandingFixedFormationPatch
     {
         private static bool Prefix(AIPilotLandingState __instance, Aircraft ___aircraft, Airbase.Runway.RunwayUsage ___runwayUsage,
             float ___touchdownTime, Vector3 ___glideslopeCorrection, ref float ___flareTweak, Airbase ___airbase, bool ___hasTailHook,
-            ControlInputs ___controlInputs)
+            ControlInputs ___controlInputs, Pilot ___pilot)
         {
             try
             {
@@ -232,6 +236,11 @@ namespace Nucleus.Patches
                 {
                     return false; // V60: the pilot has left
                 }
+                if (RunwayControl.TickStranded(__instance, ___pilot, ___aircraft))
+                {
+                    return false; // LR16: the taxi state unloads
+                }
+                RunwayControl.TickRollout(__instance, ___aircraft, ___runwayUsage);
                 RunwayControl.JoiningAircraft = RunwayControl.IsJoiningPattern(__instance) ? ___aircraft : null;
                 RunwayControl.BeginLandingTick(___aircraft, ___runwayUsage);
                 RunwayControl.TickFlare(__instance, ___aircraft, ___runwayUsage, ___touchdownTime, ___glideslopeCorrection, ref ___flareTweak);
@@ -244,7 +253,8 @@ namespace Nucleus.Patches
         }
 
         /// <summary>Tracker #61: a stratobomber goes home in afterburner (<see cref="AI.Brain.PowerControl.PushHome"/>). LA1: unstable approaches go around.</summary>
-        private static void Postfix(AIPilotLandingState __instance, Aircraft ___aircraft, Airbase.Runway.RunwayUsage ___runwayUsage, bool __runOriginal)
+        private static void Postfix(AIPilotLandingState __instance, Aircraft ___aircraft, Airbase.Runway.RunwayUsage ___runwayUsage,
+            ControlInputs ___controlInputs, bool __runOriginal)
         {
             if (!__runOriginal)
             {
@@ -256,6 +266,7 @@ namespace Nucleus.Patches
                 if (bot != null)
                 {
                     AI.Brain.PowerControl.PushHome(bot, ___aircraft, __instance);
+                    RunwayControl.LimitRolloutBrake(bot, ___controlInputs);
                     AI.Brain.LowFlight.PushOverride(bot, ___aircraft);
                     if (!RunwayControl.IsJoiningPattern(__instance))
                     {
@@ -273,11 +284,12 @@ namespace Nucleus.Patches
         private static void Finalizer()
         {
             RunwayControl.ActiveLandingOffset = Vector3.zero;
+            RunwayControl.ActiveRolloutRise = float.NaN;
             RunwayControl.JoiningAircraft = null;
         }
     }
 
-    /// <summary>Suppresses premature landing aborts caused by a small touchdown bounce (e.g. FS-20 Vortex).</summary>
+    /// <summary>Suppresses landing aborts caused by a small touchdown bounce (e.g. FS-20 Vortex) or by a plane that leaves the runway in time (QL1).</summary>
     [HarmonyPatch(typeof(AIPilotLandingState), "SwitchMode")]
     internal static class LandingBounceGuardPatch
     {
@@ -286,12 +298,91 @@ namespace Nucleus.Patches
         {
             try
             {
-                return !RunwayControl.SuppressLandingBounceAbort(__instance, __0, ___aircraft, ___runwayUsage, ___adjustedLandingSpeed);
+                return !RunwayControl.SuppressLandingBounceAbort(__instance, __0, ___aircraft, ___runwayUsage, ___adjustedLandingSpeed)
+                    && !RunwayControl.KeepsApproach(__instance, __0, ___aircraft, ___runwayUsage, ___adjustedLandingSpeed);
             }
             catch (Exception e)
             {
                 PatchGuard.Report("AIPilotLandingState.SwitchMode.Prefix", e, ___aircraft);
                 return true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// LA5 (tracker #164): the search for an airbase asks for the length a landing needs. The value belongs to the aircraft type, so it is
+    /// lowered for this one call and always put back.
+    /// </summary>
+    [HarmonyPatch(typeof(AIPilotLandingState), "LandingState_SearchAirbase")]
+    internal static class LandingSearchLengthPatch
+    {
+        private static void Prefix(Aircraft ___aircraft, AircraftParameters ___aircraftParameters, out float __state)
+        {
+            __state = LandingLength.Lower(___aircraft, ___aircraftParameters, null);
+        }
+
+        private static void Postfix(Aircraft ___aircraft, AircraftParameters ___aircraftParameters, Airbase ___airbase,
+            Airbase.Runway.RunwayUsage ___runwayUsage, float __state)
+        {
+            if (float.IsNaN(__state))
+            {
+                return;
+            }
+            try
+            {
+                RunwayControl.TraceShortRunway(___aircraft, ___airbase, ___runwayUsage.Runway, __state, ___aircraftParameters.takeoffDistance);
+            }
+            catch (Exception e)
+            {
+                PatchGuard.Report("AIPilotLandingState.SearchAirbase.Postfix", e, ___aircraft);
+            }
+        }
+
+        private static void Finalizer(AircraftParameters ___aircraftParameters, float __state) => LandingLength.Restore(___aircraftParameters, __state);
+    }
+
+    /// <summary>LA5: the final approach asks for the length again and would go around.</summary>
+    [HarmonyPatch(typeof(AIPilotLandingState), "LandingState_CheckMode")]
+    internal static class LandingFinalLengthPatch
+    {
+        private static void Prefix(Aircraft ___aircraft, AircraftParameters ___aircraftParameters, Airbase.Runway.RunwayUsage ___runwayUsage,
+            out float __state)
+        {
+            __state = LandingLength.Lower(___aircraft, ___aircraftParameters, ___runwayUsage.Runway);
+        }
+
+        private static void Finalizer(AircraftParameters ___aircraftParameters, float __state) => LandingLength.Restore(___aircraftParameters, __state);
+    }
+
+    /// <summary>LA5: lowers <c>takeoffDistance</c> of the type for one vanilla call.</summary>
+    internal static class LandingLength
+    {
+        /// <summary>The value to put back, NaN = nothing was changed.</summary>
+        public static float Lower(Aircraft aircraft, AircraftParameters parameters, Airbase.Runway chosen)
+        {
+            try
+            {
+                float need = RunwayControl.LandingLength(aircraft, parameters, chosen);
+                if (float.IsNaN(need))
+                {
+                    return float.NaN;
+                }
+                float normal = parameters.takeoffDistance;
+                parameters.takeoffDistance = need;
+                return normal;
+            }
+            catch (Exception e)
+            {
+                PatchGuard.Report("AIPilotLandingState.LandingLength", e, aircraft);
+                return float.NaN;
+            }
+        }
+
+        public static void Restore(AircraftParameters parameters, float normal)
+        {
+            if (!float.IsNaN(normal) && parameters != null)
+            {
+                parameters.takeoffDistance = normal;
             }
         }
     }

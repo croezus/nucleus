@@ -65,6 +65,9 @@ namespace Nucleus.Pure.Brain
             _tumbling = now - _calm < CalmSeconds;
         }
 
+        /// <summary>Out of control for <see cref="LostSeconds"/>, at any height.</summary>
+        public bool OutOfControl(float now) => !_excused && now - _at <= 1f && _tumbling && now - _since >= LostSeconds;
+
         /// <summary>
         /// Does the pilot leave now? <paramref name="attackDive"/>: on the way down to drop its bombs, it goes on as long as the aircraft obeys.
         /// </summary>

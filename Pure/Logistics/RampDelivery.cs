@@ -35,6 +35,8 @@ namespace Nucleus.Pure.Logistics
         public float Rolled;
         /// <summary>Distance at which a vehicle no longer blocks the ramp.</summary>
         public float RampClearMeters;
+        /// <summary>Stopped on its landing roll, or with a broken leg: it cannot taxi clear of the runway (LR16).</summary>
+        public bool Stranded;
     }
 
     /// <summary>When and how a transport plane unloads over its ramp after a landing.</summary>
@@ -67,7 +69,7 @@ namespace Nucleus.Pure.Logistics
             if (!s.Started)
             {
                 bool clear = s.RunwayClearance >= RunwayClearMeters && (s.HasLanded || s.Travelled >= HangarClearMeters);
-                if (s.CargoLeft <= 0 || !(clear || (s.HasLanded && (s.TaxiEnds || s.TaxiSeconds > MaxTaxiSeconds))))
+                if (s.CargoLeft <= 0 || !(clear || (s.HasLanded && (s.Stranded || s.TaxiEnds || s.TaxiSeconds > MaxTaxiSeconds))))
                 {
                     return RampAction.Taxi;
                 }
@@ -81,7 +83,7 @@ namespace Nucleus.Pure.Logistics
             {
                 return RampAction.Hold;
             }
-            if (s.CargoLeft > 0 && !s.LastDrivesAway && !s.TaxiEnds && s.Rolled < RollMeters && s.SinceDrop < MaxRollSeconds)
+            if (s.CargoLeft > 0 && !s.LastDrivesAway && !s.TaxiEnds && !s.Stranded && s.Rolled < RollMeters && s.SinceDrop < MaxRollSeconds)
             {
                 return RampAction.Taxi;
             }

@@ -25,6 +25,8 @@ namespace Nucleus.Pure.Risk
         public XZ Target;
         public float TargetMsl;
         public float WeaponRange;
+        /// <summary>The point is wanted near this distance to the radar and never closer, m (BL1); 0 = as far out as the weapon allows.</summary>
+        public float CloseRange;
         /// <summary>Height above ground flown in the general band, and its top.</summary>
         public float GeneralRef;
         public float GeneralTop;
@@ -36,8 +38,8 @@ namespace Nucleus.Pure.Risk
     }
 
     /// <summary>
-    /// Where a heavy SEAD aircraft waits, climbs and launches (tracker #52): far out in its missile's range, on its own side, at an altitude
-    /// that sees the radar over the terrain. Vanilla launches an ARAD in line of sight only, and at 50 km that may need 7-8 km of altitude.
+    /// Where a heavy SEAD aircraft waits, climbs and launches (tracker #52): on its own side, as close as the risk allows (tracker #171; far out
+    /// when the radar's own missiles reach too far), at an altitude that sees the radar over the terrain. Vanilla launches an ARAD in line of sight only, and at 50 km that may need 7-8 km of altitude.
     /// </summary>
     public static class SeadLaunchPoint
     {
@@ -49,11 +51,15 @@ namespace Nucleus.Pure.Risk
         /// <summary>Longest wait at the point for altitude, s.</summary>
         public const float MaxWaitSeconds = 180f;
 
-        private static readonly float[] Rings = { 0.85f, 0.75f, 0.65f };
+        private static readonly float[] Rings = { 0.85f, 0.75f, 0.65f, 0.55f, 0.42f };
+        /// <summary>The first rings, the only ones without <see cref="SeadPointQuery.CloseRange"/>.</summary>
+        private const int FarRings = 3;
         private const int BearingSteps = 9;
         private const double BearingStep = Math.PI / 12.0;
         /// <summary>Metres of extra way accepted for each metre further from the radar.</summary>
         private const double StandoffWeight = 0.5;
+        /// <summary>The same for each metre closer, with <see cref="SeadPointQuery.CloseRange"/>: above 1, as going closer is itself a longer way.</summary>
+        private const double CloserWeight = 1.5;
         /// <summary>Metres of extra way accepted to go from a point at the ALR to one without risk.</summary>
         private const double RiskWeight = 20000.0;
         /// <summary>A bot that goes in without seeing the radar turns back this far inside the point, and climbs this much more, m.</summary>
@@ -65,8 +71,8 @@ namespace Nucleus.Pure.Risk
         private const float ReadyLoss = 1000f;
 
         /// <summary>
-        /// The point the bot is ready at soonest (the longer of the way there and the climb), further out and less risk preferred; at 65-85 % of the range
-        /// and up to 60° off its own bearing. False = none is safe, inside the map and under the ceiling.
+        /// The point the bot is ready at soonest (the longer of the way there and the climb), less risk preferred, and closer (or further out without a
+        /// <see cref="SeadPointQuery.CloseRange"/>); at 42-85 % of the range (65-85 %) and up to 60° off its own bearing. False = none is safe, inside the map and under the ceiling.
         /// </summary>
         public static bool Find(in SeadPointQuery q, out SeadPoint best)
         {
@@ -77,9 +83,14 @@ namespace Nucleus.Pure.Risk
             }
             double baseAngle = Math.Atan2(q.Self.Z - q.Target.Z, q.Self.X - q.Target.X);
             double bestCost = double.MaxValue;
-            for (int i = 0; i < Rings.Length; i++)
+            bool close = q.CloseRange > 0f;
+            for (int i = 0; i < (close ? Rings.Length : FarRings); i++)
             {
                 double radius = q.WeaponRange * Rings[i];
+                if (close && radius < q.CloseRange)
+                {
+                    continue;
+                }
                 for (int k = 0; k < BearingSteps; k++)
                 {
                     int step = (k + 1) / 2 * ((k & 1) == 1 ? 1 : -1);
@@ -90,7 +101,7 @@ namespace Nucleus.Pure.Risk
                         continue;
                     }
                     double cost = Math.Max(XZ.Distance(q.Self, pos), (p.Msl - q.SelfMsl) / ClimbSlope)
-                        + (q.WeaponRange * Rings[0] - radius) * StandoffWeight
+                        + (close ? (radius - q.CloseRange) * CloserWeight : (q.WeaponRange * Rings[0] - radius) * StandoffWeight)
                         + (q.Alr > 0f ? p.Risk / q.Alr * RiskWeight : 0.0);
                     if (cost < bestCost - 1.0)
                     {

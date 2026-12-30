@@ -25,6 +25,16 @@ namespace Nucleus.AI.Brain
         private static readonly AccessTools.FieldRef<ARHSeeker, float> TerminalRangeRef = RefOptional<ARHSeeker, float>("terminalRange");
         private static readonly AccessTools.FieldRef<ARHSeeker, float> LoftAmountRef = RefOptional<ARHSeeker, float>("loftAmount");
 
+        private static readonly AccessTools.FieldRef<Turret, float> TurretMinElevationRef = RefOptional<Turret, float>("minElevation");
+        private static readonly AccessTools.FieldRef<Turret, float> TurretMaxElevationRef = RefOptional<Turret, float>("maxElevation");
+
+        /// <summary>TU1: the elevation limits of a turret, deg; those of the Chicane's chin gun when they cannot be read.</summary>
+        public static void TurretElevation(Turret turret, out float min, out float max)
+        {
+            min = TurretMinElevationRef != null && turret != null ? TurretMinElevationRef(turret) : -60f;
+            max = TurretMaxElevationRef != null && turret != null ? TurretMaxElevationRef(turret) : 10f;
+        }
+
         /// <summary>The seeker's loft; negative when the field is missing.</summary>
         public static float LoftAmount(ARHSeeker seeker) => LoftAmountRef != null && seeker != null ? LoftAmountRef(seeker) : -1f;
 

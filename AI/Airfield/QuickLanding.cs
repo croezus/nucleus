@@ -16,8 +16,9 @@ namespace Nucleus.AI.Airfield
     internal static class QuickLanding
     {
         private const float Settle = 1f;
-        /// <summary>The search begins this much above the turn-off speed.</summary>
+        /// <summary>The search begins this much above the turn-off speed; light jets sooner, they brake harder.</summary>
         private const float SearchMargin = 25f;
+        private const float LightSearchMargin = 35f;
         private const int Starts = 10;
         private const float StartStep = 40f;
         private const float MaxGrade = 0.06f;
@@ -76,6 +77,17 @@ namespace Nucleus.AI.Airfield
                 && (l.Phase == Phase.Follow || l.Phase == Phase.Stop || l.Phase == Phase.Done);
         }
 
+        /// <summary>Seconds until this plane is off the runway; NaN = it is not on its way to the grass.</summary>
+        public static float ClearIn(Aircraft aircraft)
+        {
+            if (aircraft == null || aircraft.disabled || !Landings.TryGetValue(aircraft.persistentID.Id, out Landing l) || l.Way == null
+                || (l.Phase != Phase.Follow && !l.Cleared))
+            {
+                return float.NaN;
+            }
+            return l.Cleared ? 0f : l.Way.ClearIn(l.At * GrassStop.Step, aircraft.speed);
+        }
+
         /// <summary>Before a tick of the landing state. True = the mod has set the controls, vanilla skips the tick.</summary>
         public static bool Tick(Aircraft aircraft, Airbase airbase, Airbase.Runway.RunwayUsage usage, bool touchedDown, bool tailHook, ControlInputs inputs)
         {
@@ -96,7 +108,8 @@ namespace Nucleus.AI.Airfield
                     return false;
                 case Phase.Wait:
                     if (now - l.TouchedAt >= Settle && aircraft.radarAlt < 1f
-                        && aircraft.speed < GrassStop.SpeedFor(aircraft.maxRadius) + SearchMargin)
+                        && aircraft.speed < GrassStop.SpeedFor(aircraft.maxRadius)
+                        + (GrassStop.BrakingFor(aircraft.maxRadius) > GrassStop.Braking ? LightSearchMargin : SearchMargin))
                     {
                         l.Phase = Phase.Search;
                     }
@@ -132,7 +145,8 @@ namespace Nucleus.AI.Airfield
             var right = new Vector3(dir.z, 0f, -dir.x);
             Vector3 nose = aircraft.transform.forward;
             float turnSpeed = GrassStop.SpeedFor(aircraft.maxRadius);
-            float start = GrassStop.BrakeLength(aircraft.speed, turnSpeed) + 10f + l.Step * StartStep;
+            float braking = GrassStop.BrakingFor(aircraft.maxRadius);
+            float start = GrassStop.BrakeLength(aircraft.speed, turnSpeed, braking) + 10f + l.Step * StartStep;
             Vector3 toEnd = usage.GetEnd().position - aircraft.transform.position;
             if (l.Step >= Starts || Vector3.Dot(nose, dir) < 0.95f || start > Vector3.Dot(toEnd, dir) - 30f)
             {
@@ -152,7 +166,7 @@ namespace Nucleus.AI.Airfield
                     {
                         continue;
                     }
-                    var way = new GrassStop(start, side, Angles[k], lateral, turnSpeed);
+                    var way = new GrassStop(start, side, Angles[k], lateral, turnSpeed, braking);
                     string why = Obstacle(way, from, dir, side, half - side * right0, aircraft, usage.Runway.airbase);
                     if (why != null)
                     {

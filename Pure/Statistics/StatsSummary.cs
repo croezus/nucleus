@@ -17,6 +17,7 @@ namespace Nucleus.Pure.Statistics
             public int Missed;
             public int NoDamage;
             public int TargetGone;
+            public int LostLock;
             public int Flying;
             public int Kills;
             public double KillValue;
@@ -34,6 +35,7 @@ namespace Nucleus.Pure.Statistics
         public sealed class AircraftLine
         {
             public int Sorties;
+            public int NotFlown;
             public int Lost;
             public double LostValue;
             public int Kills;
@@ -68,6 +70,7 @@ namespace Nucleus.Pure.Statistics
                 case MunitionOutcome.HitOther: w.HitOther++; break;
                 case MunitionOutcome.Intercepted: w.Intercepted++; break;
                 case MunitionOutcome.TargetGone: w.TargetGone++; break;
+                case MunitionOutcome.LostLock: w.LostLock++; break;
                 case MunitionOutcome.NoDamage: w.NoDamage++; break;
                 case MunitionOutcome.Missed: w.Missed++; break;
                 default: w.Flying++; break;
@@ -92,7 +95,14 @@ namespace Nucleus.Pure.Statistics
         public void OnSortie(SortieRow row)
         {
             AircraftLine a = Get(_aircraft, (row.Unit.Type ?? "?", row.Unit.Crew ?? "?"));
-            a.Sorties++;
+            if (row.Outcome == SortieRow.NotFlown)
+            {
+                a.NotFlown++;
+            }
+            else
+            {
+                a.Sorties++;
+            }
             a.AirSeconds += row.AirSeconds;
             a.Kills += row.Kills;
             a.KillValue += row.KillValue;
@@ -132,12 +142,12 @@ namespace Nucleus.Pure.Statistics
             sb.Append(title).Append('\n');
             Table(sb, "Sides ($M)", new[] { "side", "kills", "value", "losses", "value" },
                 _factions.Select(f => new[] { f.Key, N(f.Value.Kills), Money(f.Value.KillValue), N(f.Value.Losses), Money(f.Value.LossValue) }));
-            Table(sb, "Missiles and bombs by target class (hit = its own target, other = other enemies only, gone = target destroyed before, no dmg = reached it without effect)",
-                new[] { "weapon", "target", "fired", "hit", "hit %", "other", "shot down", "shot down %", "gone", "no dmg", "missed", "flying", "kills", "killed $M", "cost $M" },
+            Table(sb, "Missiles and bombs by target class (hit = its own target, other = other enemies only, gone = target destroyed before, lost lock = it no longer followed a living target, no dmg = reached it without effect)",
+                new[] { "weapon", "target", "fired", "hit", "hit %", "other", "shot down", "shot down %", "gone", "lost lock", "no dmg", "missed", "flying", "kills", "killed $M", "cost $M" },
                 _weapons.OrderBy(w => w.Key.Weapon, System.StringComparer.Ordinal).ThenByDescending(w => w.Value.Launched).Select(w => new[]
                 {
                     w.Key.Weapon, w.Key.Target, N(w.Value.Launched), N(w.Value.Hit), Percent(w.Value.Hit, w.Value.Launched), N(w.Value.HitOther),
-                    N(w.Value.Intercepted), Percent(w.Value.Intercepted, w.Value.Launched), N(w.Value.TargetGone), N(w.Value.NoDamage), N(w.Value.Missed),
+                    N(w.Value.Intercepted), Percent(w.Value.Intercepted, w.Value.Launched), N(w.Value.TargetGone), N(w.Value.LostLock), N(w.Value.NoDamage), N(w.Value.Missed),
                     N(w.Value.Flying), N(w.Value.Kills), Money(w.Value.KillValue), Money(w.Value.Cost),
                 }));
             Table(sb, "Guns and lasers (a laser has no rounds; its hits are damage ticks)", new[] { "weapon", "rounds", "hits", "kills", "killed $M" },
@@ -148,10 +158,10 @@ namespace Nucleus.Pure.Statistics
             Table(sb, "Shot down by", new[] { "by", "munition", "count" },
                 _intercepts.OrderByDescending(i => i.Value).ThenBy(i => i.Key.Weapon, System.StringComparer.Ordinal)
                     .Select(i => new[] { i.Key.Weapon, i.Key.Victim, N(i.Value) }));
-            Table(sb, "Aircraft", new[] { "aircraft", "crew", "sorties", "lost", "lost $M", "kills", "killed $M", "air min" },
+            Table(sb, "Aircraft (not flown = back without leaving the ground)", new[] { "aircraft", "crew", "sorties", "not flown", "lost", "lost $M", "kills", "killed $M", "air min" },
                 _aircraft.OrderByDescending(a => a.Value.Sorties).ThenBy(a => a.Key.Type, System.StringComparer.Ordinal).Select(a => new[]
                 {
-                    a.Key.Type, a.Key.Crew, N(a.Value.Sorties), N(a.Value.Lost), Money(a.Value.LostValue), N(a.Value.Kills), Money(a.Value.KillValue),
+                    a.Key.Type, a.Key.Crew, N(a.Value.Sorties), N(a.Value.NotFlown), N(a.Value.Lost), Money(a.Value.LostValue), N(a.Value.Kills), Money(a.Value.KillValue),
                     N((int)(a.Value.AirSeconds / 60)),
                 }));
             return sb.ToString();

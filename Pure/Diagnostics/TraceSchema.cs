@@ -228,9 +228,10 @@ namespace Nucleus.Pure.Diagnostics
                 f: new[] { "held", "req" });
             t[(int)TraceKind.DirSortie] = new TraceSchema("dir_sortie", a: "event", b: "type", c: "alt", i0: "req", i1: "role",
                 // alt: the best other type and why it did not fly (PassedOver); quality / altQuality: best score of each type without variety and price.
-                f: new[] { "supply", "reserve", "active", "limit", "fit", "composed", "bases", "demands", "nuke", "fuel", "quality", "altQuality", "altActive", "topOnly", "hvt" });
+                // exch / altExch (SEAD spawns only): LossStats.ExchangeFactor of both types, part of their quality.
+                f: new[] { "supply", "reserve", "active", "limit", "fit", "composed", "bases", "demands", "nuke", "fuel", "quality", "altQuality", "altActive", "topOnly", "hvt", "exch", "altExch" });
             t[(int)TraceKind.DirRoles] = new TraceSchema("dir_roles", a: "type", b: "best", i0: "ag", i1: "aa",
-                f: new[] { "as", "int", "sf", "atk", "bmb", "sead", "ew", "relCost", "turn", "rangeMil" });
+                f: new[] { "as", "int", "sf", "atk", "bmb", "sead", "ew", "relCost", "turn", "rangeMil", "volley" });
             t[(int)TraceKind.DirPools] = new TraceSchema("dir_pools", a: "action", b: "detail", i0: "limit", i1: "req",
                 f: new[] { "defCap", "offCap", "flexCap", "flexToDef", "inDef", "inOff", "inFlex" });
             t[(int)TraceKind.IdleLand] = new TraceSchema("idle_land", a: "action", b: "type",
@@ -313,6 +314,8 @@ namespace Nucleus.Pure.Diagnostics
             // V52: a turn of a low guns defence begins: load with the side as sign (right = +), sec = its length, a = a ridge comes between or not.
             t[(int)TraceKind.LowEvade] = new TraceSchema("low_evade", a: "cover", i0: "from", f: new[] { "range", "ralt", "speed", "load", "sec" });
             t[(int)TraceKind.LowTurn] = new TraceSchema("low_turn", a: "mode", f: new[] { "sec", "start", "top", "end", "hold", "own" });
+            // YW1: max = largest slip, deg; big = s over 8 deg; rudder = s with the rudders held out; swings = changes of side over 3 deg.
+            t[(int)TraceKind.YawSlip] = new TraceSchema("yaw_slip", i0: "swings", f: new[] { "sec", "max", "big", "rudder" });
             // ratio = gain / loss; pk, ploss = estimated chances to kill and to be lost.
             t[(int)TraceKind.FightWorth] = new TraceSchema("fight_worth", a: "action", b: "tgtType", c: "regime", i0: "tgt", i1: "missiles", i2: "hisMissiles",
                 f: new[] { "ratio", "pk", "ploss", "range", "enemies", "friends" });
@@ -349,6 +352,8 @@ namespace Nucleus.Pure.Diagnostics
                 f: new[] { "dist", "range", "toStation", "stationDist", "alt", "inSight" }); // inSight: orbit points of 8 that see the target over the terrain
             // state = on / end (out of reach or nobody asks) / lost (the jammer is gone or goes home); dist = its orbit to the radar.
             t[(int)TraceKind.JamCover] = new TraceSchema("jam_cover", a: "state", i0: "tgt", i1: "req", f: new[] { "dist" });
+            // action = move (every new point), stay (threat, but no better point), back; dist = threat to the normal orbit, shift = orbit moved by, gap = threat to the orbit now.
+            t[(int)TraceKind.AwacsStandoff] = new TraceSchema("awacs_standoff", a: "action", i0: "threat", i1: "station", f: new[] { "dist", "shift", "gap" });
             // action = move / stay (no point, or the orbit is out of range) / deep / unknown (position of the jammer) / back; sinceJam = s since the radar was last blind.
             t[(int)TraceKind.AwacsJam] = new TraceSchema("awacs_jam", a: "action", b: "change", i0: "jammer", i1: "station",
                 f: new[] { "dist", "range", "shift", "sinceJam" });
@@ -376,7 +381,7 @@ namespace Nucleus.Pure.Diagnostics
             // state = planned / refused / busy / gave_up / lined_up / airborne / done / failed; need, len = metres of straight needed and there;
             // saving = seconds of taxiing against the usual runway; run, sec = from 12 m/s to 3 m of height (of airborne).
             t[(int)TraceKind.QuickTakeoff] = new TraceSchema("quick_takeoff", a: "state", b: "reason", c: "kind",
-                f: new[] { "need", "len", "taxi", "saving", "speed", "run", "sec" });
+                f: new[] { "need", "len", "taxi", "saving", "speed", "run", "sec", "wait" });
             // state = refused / planned / turn / clear / stopped / gave_up; sec = since the touchdown; angle to the runway, right positive; turnAt,
             // clearAt = metres of the way; bank = highest so far; gear = legs left (of stopped).
             t[(int)TraceKind.QuickLanding] = new TraceSchema("quick_landing", a: "state", b: "reason", i0: "gear",
@@ -386,13 +391,24 @@ namespace Nucleus.Pure.Diagnostics
             t[(int)TraceKind.VolleyShare] = new TraceSchema("volley_share", a: "weapon", b: "tgtType", i0: "tgt", i1: "ammo", i2: "targets",
                 f: new[] { "cover", "need", "onWay", "given", "fired" });
             // use = sight: action climb / move (to x, z) / none (the plain pop-up) / seen (the game has the target in sight), agl = height wanted,
-            // extra = of it added because the game saw nothing; use = missile: action open / cover (towards x, z) / masked.
+            // extra = of it added because the game saw nothing, ata = nose to target, deg; use = missile: action open / cover (towards x, z) / masked.
             t[(int)TraceKind.HeloTerrain] = new TraceSchema("helo_terrain", a: "use", b: "action", i0: "target",
-                f: new[] { "agl", "ralt", "dist", "x", "z", "extra", "tti" });
+                f: new[] { "agl", "ralt", "dist", "x", "z", "extra", "tti", "ata" });
             // task = close, or why not (off, task, radar_sam, risk, far; for the nearest airbase that launches one); helo = flown, or no_base, stock, buy, cap, slot, no_fit;
-            // dist = target to that airbase, m (-1 = none); free = AI slots left before the launch; half = 1 when it started from half a slot.
+            // dist = target to that airbase, m (-1 = none); free = AI slots left before the launch; half = 1 when it started from half a slot;
+            // first = 1 when it went before the other demands; risk = air-defence risk for a low helicopter from that airbase (-1 = not known); kind = StrikeKind of the target.
+            // type "waiting": a close target nobody was launched for yet, once a minute; helo = queue when only its turn is missing.
             t[(int)TraceKind.HeloCas] = new TraceSchema("helo_cas", a: "task", b: "type", c: "helo", i0: "req",
-                f: new[] { "dist", "free", "lossP", "half" });
+                f: new[] { "dist", "free", "lossP", "half", "first", "risk", "kind" });
+            // end = taxi / quick (onto the grass) / stranded (unloads where it stands) / stopped / aborted / left; air = seconds off the ground after the
+            // touchdown, top = highest radar altitude then, sink = hardest contact after a bounce, m/s over the ground (0 = none); legs before and now.
+            t[(int)TraceKind.Rollout] = new TraceSchema("rollout", a: "end", i0: "legs", i1: "legsLeft",
+                f: new[] { "air", "top", "sink", "speed", "detached" });
+            // action = begin / drop (one release) / blocked (cannot release: low, water) / clear (the missile is gone) / crew (it stays for the load) /
+            // eject (after that, with the rest) / end (all out: delivered or far); cause = damage / missile; left, chutes = units aboard, and those of
+            // them with a parachute; dist = landing point to the target; tti = time to impact, none without a missile.
+            t[(int)TraceKind.CargoEmergency] = new TraceSchema("cargo_emergency", a: "action", b: "cause", c: "detail", i0: "need", i1: "left", i2: "chutes",
+                f: new[] { "ralt", "vy", "speed", "dist", "tti", "detached" });
             return t;
         }
     }

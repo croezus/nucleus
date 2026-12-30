@@ -573,6 +573,10 @@ namespace Nucleus.Components
                     {
                         flags |= DebugSubFlags.RiskHideAircraft;
                     }
+                    if (RiskConfig.OverlayFollowsBand)
+                    {
+                        flags |= DebugSubFlags.RiskAutoBand;
+                    }
                     if (RiskConfig.OverlayHidesHazards)
                     {
                         flags |= DebugSubFlags.RiskHideHazards;

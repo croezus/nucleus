@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Nucleus.AI.Brain;
 using Nucleus.AI.Terrain;
 using Nucleus.Core;
 using Nucleus.Core.Diagnostics;
+using Nucleus.Pure.Brain;
 using Nucleus.Pure.Diagnostics;
 using Nucleus.Pure.Risk;
 using Nucleus.Pure.Terrain;
@@ -567,8 +569,28 @@ namespace Nucleus.AI.Risk
                 }
             }
             fm.Grid.HasSurfaceRadars = fm.SurfaceRadars.Count > 0;
+            LinkOwnRadars(fm);
 
             fm.AirBuilding = true; // blended when the air jobs are done (also with no aircraft: memory decays)
+        }
+
+        /// <summary>
+        /// IC2: gives every radar SAM stamp the radar that guides its missiles (the same unit; for a battery its radar truck). After each
+        /// collect and jamming restamp: a radar may become known, move or go after the stamp was made.
+        /// </summary>
+        private static void LinkOwnRadars(FactionMap fm)
+        {
+            foreach (AdThreat t in fm.Ad.Values)
+            {
+                SurfaceRadarSite own = fm.SurfaceRadarMap.TryGetValue(t.Id, out RadarThreat rt) ? rt.Site : default;
+                for (int i = 0; i < t.Stamps.Count; i++)
+                {
+                    if (t.Stamps[i].RadarAd)
+                    {
+                        t.Stamps[i].OwnRadar = own;
+                    }
+                }
+            }
         }
 
         private static void AddGroundCluster(GlobalPosition pos)
@@ -735,6 +757,39 @@ namespace Nucleus.AI.Risk
             fm.CycleChangedAd = true;
         }
 
+        /// <summary>TU1: a gun turret on an aircraft counts like an anti-aircraft gun, on top of <paramref name="aircraftJob"/>, in the low bands it reaches.</summary>
+        private static void StampTurret(FactionMap fm, Aircraft aircraft, StampJob aircraftJob, in RiskBands bands)
+        {
+            if (!BrainConfig.TurretDefence.Value)
+            {
+                return;
+            }
+            AirLoadout load = AirLoadouts.Get(aircraft, Time.timeSinceLevelLoad);
+            if (load.TurretStation == null || load.TurretStation.Ammo <= 0)
+            {
+                return;
+            }
+            var job = new StampJob
+            {
+                X = aircraftJob.X,
+                Z = aircraftJob.Z,
+                PkMax = RiskConfig.PkGun.Value,
+                FullFraction = ThreatModel.CoreFractionOf(ThreatClass.Gun, RiskConfig.FullFraction.Value),
+                FalloffExp = ThreatModel.FalloffOf(ThreatClass.Gun),
+                Air = true,
+                Terrain = aircraftJob.Terrain,
+                SiteY = aircraftJob.SiteY,
+                BandRefAlt = aircraftJob.BandRefAlt,
+                EarthCurvature = aircraftJob.EarthCurvature,
+                Viewshed = aircraftJob.Viewshed, // wider than the reach of the gun
+            };
+            for (int b = 0; b < RiskBands.Count; b++)
+            {
+                job.BandRange[b] = TurretThreat.BandRange(load.TurretGun.Range, bands.Reference(b));
+            }
+            fm.AirStamper.Enqueue(job);
+        }
+
         private static void Consider(FactionMap fm, Unit unit, GlobalPosition pos, float trackAge, in RiskBands bands)
         {
             if (unit is Aircraft aircraft)
@@ -773,6 +828,7 @@ namespace Nucleus.AI.Risk
                     job.Viewshed = Shed(fm, terrain, job.X, effY, job.Z, job.MaxRange, earthCurvature);
                     fm.AirStamper.Enqueue(job);
                     fm.AircraftThreats++;
+                    StampTurret(fm, aircraft, job, in bands);
                 }
 
                 if ((RiskConfig.AirborneRadars == null || RiskConfig.AirborneRadars.Value)
@@ -1081,6 +1137,7 @@ namespace Nucleus.AI.Risk
             float jammedFactor = RiskConfig.JammedRiskFactor != null ? RiskConfig.JammedRiskFactor.Value : 0.10f;
             float grace = RiskConfig.JammedGraceSeconds != null ? RiskConfig.JammedGraceSeconds.Value : 3.0f;
             RiskBands bands = RiskConfig.Bands;
+            bool restamped = false;
 
             foreach (AdThreat t in fm.Ad.Values)
             {
@@ -1101,11 +1158,17 @@ namespace Nucleus.AI.Risk
                 }
                 t.Jammed = effJammed;
                 RestampRadarSamStations(fm, t, effJammed ? jammedFactor : 1f, in bands);
+                restamped = true;
                 TraceThreat(fm, t, effJammed ? "jammed" : "unjammed", effJammed ? jammedFactor : 1f);
                 if (effJammed)
                 {
                     AI.Director.FactionDirector.OnThreatJammed(fm.Hq, t.Id, t.X, t.Z);
                 }
+            }
+
+            if (restamped)
+            {
+                LinkOwnRadars(fm);
             }
 
             bool radarListDirty = false;

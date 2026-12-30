@@ -60,6 +60,20 @@ namespace Nucleus.Tests
             Assert.True(spot.IsClear(0f, 1100f));
         }
 
+        /// <summary>
+        /// tracker #158: the director sent an LCV25 AA (#1652) to (-37871, 18686). Two planes gave up on that taxiway, at (-37876, 18688) in this
+        /// match and at (-37860, 18700) in that of tracker #148: the line between them stands for the taxiway.
+        /// </summary>
+        [Fact]
+        public void Air_defence_does_not_stand_where_planes_got_stuck()
+        {
+            var spot = new ParkingSpot();
+            spot.Add(P(-37876, 18688), P(-37860, 18700), 0f);
+            Assert.False(spot.IsClear(-37871f, 18686f));
+            Assert.True(spot.TryFind(-37871f, 18686f, (x, z) => true, out float sx, out float sz));
+            Assert.True(spot.IsClear(sx, sz));
+        }
+
         [Fact]
         public void Far_from_every_taxiway_it_stays()
         {

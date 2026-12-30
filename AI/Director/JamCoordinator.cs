@@ -20,6 +20,7 @@ namespace Nucleus.AI.Director
         {
             public FactionHQ Hq;
             public readonly JamRequestBoard Board = new JamRequestBoard();
+            public readonly JamClaims Claims = new JamClaims();
         }
 
         private static readonly List<FactionBoard> Boards = new List<FactionBoard>(4);
@@ -29,7 +30,9 @@ namespace Nucleus.AI.Director
             Boards.Clear();
         }
 
-        public static JamRequestBoard BoardOf(FactionHQ hq, bool create = false)
+        public static JamRequestBoard BoardOf(FactionHQ hq, bool create = false) => FactionOf(hq, create)?.Board;
+
+        private static FactionBoard FactionOf(FactionHQ hq, bool create)
         {
             if (hq == null)
             {
@@ -39,7 +42,7 @@ namespace Nucleus.AI.Director
             {
                 if (ReferenceEquals(Boards[i].Hq, hq))
                 {
-                    return Boards[i].Board;
+                    return Boards[i];
                 }
             }
             if (!create)
@@ -48,7 +51,7 @@ namespace Nucleus.AI.Director
             }
             var fb = new FactionBoard { Hq = hq };
             Boards.Add(fb);
-            return fb.Board;
+            return fb;
         }
 
         /// <summary>
@@ -109,11 +112,24 @@ namespace Nucleus.AI.Director
             return created;
         }
 
-        /// <summary>Records that an airborne EW aircraft is actively jamming the given target IDs.</summary>
-        public static void ReportActiveJam(FactionHQ hq, uint jammerBotId, uint[] targetIds, int count, double now)
+        /// <summary>Another EW aircraft of <paramref name="hq"/> jams this emitter: one is enough (<see cref="JamClaims"/>).</summary>
+        /// <param name="assigned">The Director sent the asking aircraft to jam this very radar.</param>
+        public static bool JammedByOther(FactionHQ hq, uint targetId, uint jammerBotId, bool assigned, double now)
         {
-            JamRequestBoard board = BoardOf(hq, create: false);
-            if (board == null || targetIds == null || count <= 0)
+            FactionBoard fb = FactionOf(hq, create: false);
+            return fb != null && fb.Claims.TakenByOther(targetId, jammerBotId, assigned, now);
+        }
+
+        /// <summary>Records that an airborne EW aircraft is actively jamming the given target IDs.</summary>
+        /// <param name="assignedTarget">The radar the Director sent it to jam, 0 = none.</param>
+        public static void ReportActiveJam(FactionHQ hq, uint jammerBotId, uint[] targetIds, int count, uint assignedTarget, double now)
+        {
+            if (targetIds == null || count <= 0)
+            {
+                return;
+            }
+            FactionBoard fb = FactionOf(hq, create: true);
+            if (fb == null)
             {
                 return;
             }
@@ -121,7 +137,8 @@ namespace Nucleus.AI.Director
             {
                 if (targetIds[i] != 0)
                 {
-                    board.MarkServiced(targetIds[i], jammerBotId, now);
+                    fb.Board.MarkServiced(targetIds[i], jammerBotId, now);
+                    fb.Claims.Claim(targetIds[i], jammerBotId, targetIds[i] == assignedTarget, now);
                 }
             }
         }
@@ -187,6 +204,7 @@ namespace Nucleus.AI.Director
                 }
                 JamRequestBoard board = Boards[i].Board;
                 board.Prune(now);
+                Boards[i].Claims.Prune(now);
                 IReadOnlyList<JamRequest> items = board.Items;
                 for (int k = items.Count - 1; k >= 0; k--)
                 {

@@ -40,6 +40,10 @@ namespace Nucleus.AI.Brain
         private const float CoverMinDistance = 400f;
         private const string SpikeDrag = "spike_drag";
         private const string Jink = "jink";
+        private const string TurretLeg = "turret_leg";
+        private const string KindTurret = "turret";
+        /// <summary>TU1: a pause longer than this begins a new defence against a turret, s.</summary>
+        private const float TurretPause = 3f;
         private const string Sead = "sead";
         private const string Reported = "reported";
         private const string NotReported = "not_reported";
@@ -1010,7 +1014,51 @@ namespace Nucleus.AI.Brain
         /// The threat as it is now. 0.12.0 fixes (NUC_Guns1v1): no jink when our own nose is on him too (the head-on pass is a shot
         /// for both, Guns / Merge take it), and the threat is re-checked before every new jink, not only at the decide tick.
         /// </summary>
-        private static bool GunThreatNow(BrainContext c, out uint from)
+        private static bool GunThreatNow(BrainContext c, out uint from) => NoseGunNow(c, out from) || TurretNow(c, out from);
+
+        /// <summary>
+        /// TU1 (tracker #167): a gun turret on a seen aircraft fires at us. Its nose does not matter, its limits do (<see cref="TurretThreat"/>).
+        /// Not while our own gun bears on it: that is our shot.
+        /// </summary>
+        private static bool TurretNow(BrainContext c, out uint from)
+        {
+            from = 0;
+            if (!BrainConfig.TurretDefence.Value)
+            {
+                return false;
+            }
+            PilotBrain b = c.B;
+            for (int i = 0; i < b.ContactCount; i++)
+            {
+                ContactView v = b.Contacts[i];
+                if (v.Unit == null || !v.SeenByMe || v.Range > 5000f)
+                {
+                    continue;
+                }
+                AirLoadout his = AirLoadouts.Get(v.Unit, c.Now);
+                Turret turret = his.TurretStation != null ? his.TurretStation.GetTurret() : null;
+                if (turret == null || v.Range > his.TurretGun.Range)
+                {
+                    continue;
+                }
+                Transform body = v.Unit.transform;
+                Vec3 at = BrainContext.V(v.PosAt(c.Now));
+                if (b.Target == v.Unit && c.Own.HasGunAmmo && v.Range <= c.Own.GunRange && Geometry.OffNose(c.Self, c.Fwd, at) < GunsLogic.HeadOnShotDeg)
+                {
+                    continue;
+                }
+                Vec3 barrel = BrainContext.V(turret.GetDirection() - turret.transform.position);
+                if (TurretThreat.Trigger(in his.TurretGun, at, BrainContext.V(body.forward), BrainContext.V(body.up), barrel,
+                    c.Now - his.TurretStation.LastFiredTime, v.Unit.Player != null, c.Self, c.Speed))
+                {
+                    from = v.Id;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool NoseGunNow(BrainContext c, out uint from)
         {
             from = 0;
             PilotBrain b = c.B;
@@ -1045,6 +1093,13 @@ namespace Nucleus.AI.Brain
         {
             PilotBrain b = c.B;
             GunsState g = b.Guns;
+            bool nose = NoseGunNow(c, out _);
+            if (!nose && (g.AgainstTurret || TurretNow(c, out _)))
+            {
+                g.AgainstTurret = true;
+                return FlyTurretDefence(c);
+            }
+            g.AgainstTurret = false;
             int i = b.FindContact(g.JinkFrom);
             Vec3 attacker = i >= 0 ? BrainContext.V(b.Contacts[i].PosAt(c.Now)) : c.Self - c.Fwd * 500f;
             if (LowThreat(c, i, out int gun) && LowDefence.TryFly(c, b.Contacts[gun].Id, BrainContext.V(b.Contacts[gun].PosAt(c.Now)), BrainContext.V(b.Contacts[gun].Fwd), out Maneuver low))
@@ -1085,37 +1140,97 @@ namespace Nucleus.AI.Brain
                 {
                     return WvrMode.Fly(c); // V41: ten jinks in a row at 115-170 m/s (152315, t 90-120) only burned the speed
                 }
-                g.LastJinkAt = c.Now;
-                g.ThreatSince = float.NaN;
-                g.JinkFrom = from;
-                i = b.FindContact(from);
-                attacker = i >= 0 ? BrainContext.V(b.Contacts[i].PosAt(c.Now)) : attacker;
-                bool front = i >= 0 && Geometry.OffNose(c.Self, c.Fwd, attacker) < 90f;
-                Vector3 toAtt = c.Aircraft.transform.InverseTransformDirection(BrainContext.G(attacker) - c.Aircraft.GlobalPosition());
-                float attDrollDeg = Mathf.Atan2(toAtt.x, toAtt.y) * Mathf.Rad2Deg;
-                if (c.Now - g.HeadOnUntil < 0.5f && b.Target != null && b.Target.persistentID.Id == from)
-                {
-                    // V20: the head-on break is still being flown: go on with it, no roll to a new plane in front of his gun.
-                    g.JinkRoll = g.HeadOnRoll;
-                    g.HeadOnUntil = float.NegativeInfinity;
-                }
-                else
-                {
-                    g.JinkRoll = GunsLogic.RandomJinkRoll(front, attDrollDeg, c.Speed, c.Corner, Rng.Main.NextDouble(), Rng.Main.NextDouble());
-                    BeginPull(c, attacker, g.JinkRoll);
-                }
-                g.JinkPushUntil = 0f; // FreeFalcon GunsJink: immediate out-of-plane roll + max-G pull (no 0.6 s straight negative-G float)
-                g.JinkUntil = c.Now + GunsLogic.JinkSeconds(Rng.Main.NextDouble());
-                var e = TraceEvent.Of(Subsystem.Brain, TraceKind.BrainGuns);
-                e.A = Jink;
-                e.B = front ? "front" : "rear";
-                e.I0 = g.JinkFrom;
-                e.F0 = Vec3.Distance(attacker, c.Self);
-                e.F1 = Geometry.OffNose(c.Self, c.Fwd, attacker);
-                e.F3 = g.JinkRoll;
-                TraceLog.Emit(ref e, c.Bot);
+                StartJink(c, from, attacker, null);
             }
             return FlyPull(c);
+        }
+
+        /// <summary>A new jink away from the gun of contact <paramref name="from"/>. <paramref name="kind"/> for the trace, null = front / rear.</summary>
+        private static void StartJink(BrainContext c, uint from, Vec3 attacker, string kind)
+        {
+            PilotBrain b = c.B;
+            GunsState g = b.Guns;
+            g.LastJinkAt = c.Now;
+            g.ThreatSince = float.NaN;
+            g.JinkFrom = from;
+            int i = b.FindContact(from);
+            attacker = i >= 0 ? BrainContext.V(b.Contacts[i].PosAt(c.Now)) : attacker;
+            bool front = i >= 0 && Geometry.OffNose(c.Self, c.Fwd, attacker) < 90f;
+            Vector3 toAtt = c.Aircraft.transform.InverseTransformDirection(BrainContext.G(attacker) - c.Aircraft.GlobalPosition());
+            float attDrollDeg = Mathf.Atan2(toAtt.x, toAtt.y) * Mathf.Rad2Deg;
+            if (c.Now - g.HeadOnUntil < 0.5f && b.Target != null && b.Target.persistentID.Id == from)
+            {
+                // V20: the head-on break is still being flown: go on with it, no roll to a new plane in front of his gun.
+                g.JinkRoll = g.HeadOnRoll;
+                g.HeadOnUntil = float.NegativeInfinity;
+            }
+            else
+            {
+                g.JinkRoll = GunsLogic.RandomJinkRoll(front, attDrollDeg, c.Speed, c.Corner, Rng.Main.NextDouble(), Rng.Main.NextDouble());
+                BeginPull(c, attacker, g.JinkRoll);
+            }
+            g.JinkPushUntil = 0f; // FreeFalcon GunsJink: immediate out-of-plane roll + max-G pull (no 0.6 s straight negative-G float)
+            g.JinkUntil = c.Now + GunsLogic.JinkSeconds(Rng.Main.NextDouble());
+            var e = TraceEvent.Of(Subsystem.Brain, TraceKind.BrainGuns);
+            e.A = Jink;
+            e.B = kind ?? (front ? "front" : "rear");
+            e.I0 = g.JinkFrom;
+            e.F0 = Vec3.Distance(attacker, c.Self);
+            e.F1 = Geometry.OffNose(c.Self, c.Fwd, attacker);
+            e.F3 = g.JinkRoll;
+            TraceLog.Emit(ref e, c.Bot);
+        }
+
+        /// <summary>
+        /// TU1: a jink, then a short leg out of the reach of the turret, and again. The low defence, the flip and the brake of
+        /// <see cref="FlyGunsDefence"/> are made for a gun in the nose of a fighter behind us.
+        /// </summary>
+        private static Maneuver FlyTurretDefence(BrainContext c)
+        {
+            GunsState g = c.B.Guns;
+            if (c.Now - Mathf.Max(g.JinkUntil, g.TurretLegUntil) > TurretPause)
+            {
+                g.JinkUntil = 0f; // a new defence begins with a jink
+                g.TurretLegUntil = 0f;
+            }
+            if (c.Now < g.JinkUntil)
+            {
+                return FlyPull(c);
+            }
+            if (!TurretNow(c, out uint from))
+            {
+                g.JinkUntil = 0f;
+                g.TurretLegUntil = 0f;
+                g.ThreatSince = float.NaN;
+                g.AgainstTurret = false;
+                return Maneuver.To(c.Along(c.Vel, 2000f, c.Self.Y), 0f, 1f, c.RadarAlt, false);
+            }
+            int i = c.B.FindContact(from);
+            if (c.Now >= g.TurretLegUntil)
+            {
+                bool legNext = g.TurretLegUntil < g.JinkUntil;
+                if (!legNext && Dogfight.JinkAllowed(c.Speed, c.Corner, c.Now - g.LastJinkAt))
+                {
+                    StartJink(c, from, BrainContext.V(c.B.Contacts[i].PosAt(c.Now)), KindTurret);
+                    return FlyPull(c);
+                }
+                g.TurretLegUntil = c.Now + Mathf.Lerp(TurretThreat.LegMinSeconds, TurretThreat.LegMaxSeconds, (float)Rng.Main.NextDouble());
+                var e = TraceEvent.Of(Subsystem.Brain, TraceKind.BrainGuns);
+                e.A = TurretLeg;
+                e.B = KindTurret;
+                e.I0 = from;
+                e.F0 = c.B.Contacts[i].Range;
+                TraceLog.Emit(ref e, c.Bot);
+            }
+            ContactView v = c.B.Contacts[i];
+            TurretGun gun = AirLoadouts.Get(v.Unit, c.Now).TurretGun;
+            Transform body = v.Unit.transform;
+            bool canClimb = c.Speed > 0.9f * c.Corner;
+            Vec3 dir = TurretThreat.EscapeDir(in gun, BrainContext.V(v.PosAt(c.Now)), BrainContext.V(body.forward), BrainContext.V(body.up), c.Self, c.Vel, canClimb);
+            Maneuver leg = Maneuver.To(c.Self + dir * 2000f, 0f, 2f, c.RadarAlt, false);
+            leg.SpeedTarget = c.MaxSpeed;
+            leg.Throttle = 1f;
+            return leg;
         }
 
         /// <summary>The contact whose gun threatens now, else the one of the last jink (<paramref name="last"/>).</summary>

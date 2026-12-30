@@ -431,7 +431,7 @@ namespace Nucleus.Patches
                 // 0.22.6: move convoy Air Defence units (Anvil, AeroSentry, SAMs) to the front of A-G missile salvo lists.
                 if (wi.missile && wi.effectiveness.antiSurface > 0f && outTargets.Count > 1)
                 {
-                    // Guns shoot light glide bombs down, so these keep vanilla's order for them (tracker #147).
+                    // Guns shoot light glide bombs down, so they are not moved to the front for them (tracker #147) but taken out (BL2).
                     bool notAtGuns = wi.glideBomb && AI.Director.CapabilityReader.Facts(wi, weaponStation.Ammo).IsLightGlideBomb;
                     int write = 0;
                     for (int i = 0; i < outTargets.Count; i++)
@@ -450,6 +450,10 @@ namespace Nucleus.Patches
                             }
                             write++;
                         }
+                    }
+                    if (notAtGuns)
+                    {
+                        DropGuns(outTargets);
                     }
                 }
                 if (Pure.Tactics.RocketSalvo.IsVolleyMissile(wi.overHorizon, wi.missile, wi.nuclear, wi.effectiveness.antiSurface,
@@ -500,6 +504,30 @@ namespace Nucleus.Patches
                 PatchGuard.Report("CombatAI.LookForMissileTargets.RocketSalvo.Postfix", e, aircraft);
             }
         }
+
+        /// <summary>Takes the guns out of a volley of light glide bombs (BL2), unless there is nothing else in it.</summary>
+        private static void DropGuns(List<Unit> targets)
+        {
+            int guns = 0;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                guns += RefusedForGlideBomb(targets[i]) ? 1 : 0;
+            }
+            if (guns == 0 || guns == targets.Count)
+            {
+                return;
+            }
+            for (int i = targets.Count - 1; i >= 0; i--)
+            {
+                if (RefusedForGlideBomb(targets[i]))
+                {
+                    targets.RemoveAt(i);
+                }
+            }
+        }
+
+        private static bool RefusedForGlideBomb(Unit u)
+            => u != null && !(u is Aircraft) && Pure.Tactics.AgShotPk.GlideBombRefused(true, AI.Director.TargetGate.IsGunAirDefence(u), u is Ship);
 
         private static readonly List<Unit> CruiseTargets = new List<Unit>(16);
         private static readonly List<int> CruiseWanted = new List<int>(16);

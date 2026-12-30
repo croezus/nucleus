@@ -36,6 +36,21 @@ namespace Nucleus.Tests
         }
 
         [Fact]
+        public void StrandedOnTheRunwayItUnloadsAtOnce()
+        {
+            RampInput s = Landed();
+            s.Stranded = true;
+            Assert.Equal(RampAction.Hold, RampDelivery.Decide(in s));
+            s.Speed = 0.2f;
+            Assert.Equal(RampAction.Drop, RampDelivery.Decide(in s));
+            s.Started = true;
+            s.SinceDrop = 6.0; // a container: it cannot roll on
+            Assert.Equal(RampAction.Drop, RampDelivery.Decide(in s));
+            s.CargoLeft = 0;
+            Assert.Equal(RampAction.Done, RampDelivery.Decide(in s));
+        }
+
+        [Fact]
         public void AtItsOwnAirbaseItLeavesTheHangarFirst()
         {
             RampInput s = Landed();

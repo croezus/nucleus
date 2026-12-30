@@ -116,14 +116,22 @@ namespace Nucleus.Components.DebugUI
             Ui.BeginHorizontal();
             Ui.Label("Altitude Band:", DebugTheme.LabelMuted, GUILayout.Width(90f));
             int band = Mathf.Clamp(RiskConfig.OverlayBand.Value, 0, RiskBands.Count - 1);
+            bool autoBand = RiskConfig.OverlayAutoBand.Value;
+            if (Ui.Button("Auto", autoBand ? DebugTheme.TabActive : DebugTheme.Tab, GUILayout.ExpandWidth(false)))
+            {
+                RiskConfig.OverlayAutoBand.Value = true;
+            }
             for (int i = 0; i < BandNames.Length; i++)
             {
-                if (Ui.Button(BandNames[i], band == i ? DebugTheme.TabActive : DebugTheme.Tab, GUILayout.ExpandWidth(false)))
+                if (Ui.Button(BandNames[i], !autoBand && band == i ? DebugTheme.TabActive : DebugTheme.Tab, GUILayout.ExpandWidth(false)))
                 {
+                    RiskConfig.OverlayAutoBand.Value = false;
                     RiskConfig.OverlayBand.Value = i;
                 }
             }
             Ui.EndHorizontal();
+            Ui.Label("Auto = the band the selected bot's route is planned in, or the one it is in without a route. No bot selected: "
+                + BandNames[band] + ".", DebugTheme.LabelSmall);
 
             Ui.BeginHorizontal();
             Ui.Label("Opacity:", DebugTheme.LabelMuted, GUILayout.Width(90f));
@@ -201,7 +209,8 @@ namespace Nucleus.Components.DebugUI
             }
 
             Ui.Label("Currently displaying: RiskMap=" + (RiskMapOverlay.ActiveFaction ?? "off")
-                + " [" + RiskMapOverlay.ActiveLayer + "]"
+                + " [" + RiskMapOverlay.ActiveLayer + ", " + BandNames[Mathf.Clamp(RiskMapOverlay.ActiveBand, 0, BandNames.Length - 1)]
+                + (RiskConfig.OverlayFollowsBand ? ", auto" : "") + "]"
                 + "  |  Radars: " + RiskMapOverlay.ActiveSurfaceRadarCount + " surf + " + RiskMapOverlay.ActiveAirRadarCount + " air"
                 + "  |  Air threats: " + RiskMapOverlay.ActiveAirThreatCount
                 + "  |  DirectorMap=" + (DirectorMapOverlay.ActiveFaction ?? "off"), DebugTheme.LabelSmall);

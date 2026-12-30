@@ -52,6 +52,8 @@ namespace Nucleus.Pure.Statistics
         Intercepted,
         /// <summary>No damage, and the target was destroyed before the munition arrived.</summary>
         TargetGone,
+        /// <summary>No damage, the target lives, but the munition no longer followed it: flares, a notch, terrain.</summary>
+        LostLock,
         /// <summary>It reached the target and did nothing to it: armour, a shelter, a blast too weak.</summary>
         NoDamage,
         Missed,
@@ -98,6 +100,8 @@ namespace Nucleus.Pure.Statistics
         public double EndTime = double.NaN;
         public float EndDist = float.NaN;
         public bool TargetAliveAtEnd = true;
+        /// <summary>At its end the munition followed another target than the one it was fired at, or none.</summary>
+        public bool LockLost;
         public bool Intercepted;
         public string By;
         public string ByWeapon;
@@ -140,7 +144,11 @@ namespace Nucleus.Pure.Statistics
                     return MunitionOutcome.TargetGone;
                 }
                 // The distance is to the middle of the target.
-                return Target.Id != 0 && EndDist <= TargetRadius + ReachMeters ? MunitionOutcome.NoDamage : MunitionOutcome.Missed;
+                if (Target.Id != 0 && EndDist <= TargetRadius + ReachMeters)
+                {
+                    return MunitionOutcome.NoDamage;
+                }
+                return Target.Id != 0 && LockLost ? MunitionOutcome.LostLock : MunitionOutcome.Missed;
             }
         }
 
@@ -152,6 +160,7 @@ namespace Nucleus.Pure.Statistics
                 case MunitionOutcome.HitOther: return "hit_other";
                 case MunitionOutcome.Intercepted: return "intercepted";
                 case MunitionOutcome.TargetGone: return "target_gone";
+                case MunitionOutcome.LostLock: return "lost_lock";
                 case MunitionOutcome.NoDamage: return "no_damage";
                 case MunitionOutcome.Missed: return "missed";
                 default: return "flying";
@@ -250,6 +259,8 @@ namespace Nucleus.Pure.Statistics
 
         public const string Killed = "killed";
         public const string Returned = "returned";
+        /// <summary>Back in the hangar without having left the ground: a load dropped on the own pad, a taxi given up.</summary>
+        public const string NotFlown = "not_flown";
         /// <summary>Out of action without a kill report: ejected or abandoned on an own airfield.</summary>
         public const string Out = "out";
         public const string Removed = "removed";

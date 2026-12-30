@@ -78,7 +78,7 @@ namespace Nucleus.AI.Airfield
             }
             var e = TraceEvent.Of(Subsystem.Core, TraceKind.Fix);
             e.A = Failures.Blocked(d.Hangar, d.Type, now) ? "hangar_blocked" : "taxi_return";
-            e.B = d.Airbase + " hangar " + d.Hangar + (stuck ? StuckAt(bot.Aircraft) : "") + " x" + count;
+            e.B = d.Airbase + " hangar " + d.Hangar + (stuck ? " stuck" : " left") + At(bot.Aircraft) + " x" + count;
             TraceLog.Emit(ref e, bot);
             if (Failures.AirbaseBlocked(d.AirbaseId, now))
             {
@@ -89,14 +89,14 @@ namespace Nucleus.AI.Airfield
             }
         }
 
-        private static string StuckAt(Aircraft aircraft)
+        private static string At(Aircraft aircraft)
         {
             if (aircraft == null)
             {
-                return " stuck";
+                return "";
             }
             GlobalPosition p = aircraft.GlobalPosition();
-            return " stuck " + p.x.ToString("0") + "," + p.z.ToString("0");
+            return " " + p.x.ToString("0") + "," + p.z.ToString("0");
         }
 
         public static void Forget(uint id)

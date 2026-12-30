@@ -77,6 +77,7 @@ namespace Nucleus.Core
         public static ConfigEntry<bool> AwacsEnabled;
         public static ConfigEntry<int> AwacsMinLimit;
         public static ConfigEntry<float> AwacsLeash;
+        public static ConfigEntry<float> AwacsStandoff;
         public static ConfigEntry<bool> AwacsJamEscape;
         public static ConfigEntry<float> AwacsJamEscapeDepth;
         public static ConfigEntry<float> AwacsJamEscapeMaxShift;
@@ -150,6 +151,7 @@ namespace Nucleus.Core
         public static ConfigEntry<int> WaitCycles;
         public static ConfigEntry<float> RendezvousStandoffFactor;
         public static ConfigEntry<float> RendezvousMin;
+        public static ConfigEntry<float> RendezvousMaxRisk;
         public static ConfigEntry<float> PushMargin;
         public static ConfigEntry<float> PushMaxWait;
         public static ConfigEntry<float> PushImmediateEta;
@@ -354,6 +356,9 @@ namespace Nucleus.Core
             AwacsLeash = cfg.Bind(sup, "AwacsLeash", 15000f,
                 new ConfigDescription("0.22.5: metres an AWACS may stray from its orbit anchor (evading fighters included) before it is pulled back.",
                     new AcceptableValueRange<float>(6000f, 60000f)));
+            AwacsStandoff = cfg.Bind(sup, "AwacsStandoff", Pure.Director.AwacsStandoff.DefaultStandoff,
+                new ConfigDescription("An AWACS station moves back, by 40 km at most, to keep this distance (m) to known enemy fighters that fly at it above 4 km; it returns 2 minutes after the last one. 0 = off.",
+                    new AcceptableValueRange<float>(0f, 150000f)));
             AwacsJamEscape = cfg.Bind(sup, "AwacsJamEscape", true,
                 "An AWACS whose radar is jammed near the edge of the jammer's range moves its orbit out of it, and comes back when the jammer is gone or after 3 minutes without jamming.");
             AwacsJamEscapeDepth = cfg.Bind(sup, "AwacsJamEscapeDepthMeters", 15000f,
@@ -492,7 +497,8 @@ namespace Nucleus.Core
                     new AcceptableValueRange<int>(0, 16)));
             HeloCloseCas = cfg.Bind(helo, "HeloCloseCas", true,
                 "Light ground targets near an own airbase go to combat helicopters (e.g. SAH-46 Chicane) before any plane, when one is in stock, "
-                + "MaxCombatHelos allows it and no unsuppressed radar SAM covers the target. For them a helicopter also starts from half a free AI slot.");
+                + "MaxCombatHelos allows it and the air defence that sees a low helicopter on its way there is weak. For them a helicopter also starts "
+                + "from half a free AI slot, and the first one goes before intercepts and patrols.");
             HeloCloseCasRangeMeters = cfg.Bind(helo, "HeloCloseCasRangeMeters", Pure.Director.HeloCasPolicy.DefaultRange,
                 new ConfigDescription("Maximum distance from the helicopter's airbase to such a target, m.", new AcceptableValueRange<float>(1000f, 30000f)));
 
@@ -517,9 +523,12 @@ namespace Nucleus.Core
                 new ConfigDescription("Director ticks a package waits for its required members (F4 PackageCyclesToWait 3); then strike-only if "
                     + "safe, else rejected.", new AcceptableValueRange<int>(0, 100)));
             RendezvousStandoffFactor = cfg.Bind(p, "RendezvousThreatFactor", 1.5f,
-                new ConfigDescription("The rendezvous is this many threat ranges short of the target (at least RendezvousMinMeters).", new AcceptableValueRange<float>(0f, 10f)));
+                new ConfigDescription("The rendezvous is at most this many threat ranges short of the target; nearer where the risk map is cold (RendezvousMaxRisk).", new AcceptableValueRange<float>(0f, 10f)));
             RendezvousMin = cfg.Bind(p, "RendezvousMinMeters", 25000f,
                 new ConfigDescription("Minimum distance of the rendezvous from the target.", new AcceptableValueRange<float>(0f, 200000f)));
+            RendezvousMaxRisk = cfg.Bind(p, "RendezvousMaxRisk", 0.05f,
+                new ConfigDescription("The package waits at the nearest place to the target where the risk from air defence is at most this on the "
+                    + "whole orbit. 0 = only where no known air defence reaches.", new AcceptableValueRange<float>(0f, 1f)));
             PushMargin = cfg.Bind(p, "PushMarginSeconds", 30f, new ConfigDescription("Push = slowest member's arrival + this.", new AcceptableValueRange<float>(0f, 600f)));
             PushMaxWait = cfg.Bind(p, "PushMaxWaitSeconds", 600f, new ConfigDescription("The push is never later than this after planning.", new AcceptableValueRange<float>(0f, 3600f)));
             PushImmediateEta = cfg.Bind(p, "PushImmediateSeconds", 20f,
@@ -607,7 +616,7 @@ namespace Nucleus.Core
                 + "strike on the best known target, else a sweep towards the nearest enemy airbase; defense: a CAP over the most threatened "
                 + "own airbase). The phase 9 generator, when on, does this itself.");
             UcavSlotWeight = cfg.Bind(so, "UcavSlotWeight", Pure.Director.SortieGates.DefaultUcavSlotWeight,
-                new ConfigDescription("0.35: AI slot weight of an unmanned UCAV (Pilot.Category.Mechanical, e.g. Q-4D Hammerhead). "
+                new ConfigDescription("0.35: AI slot weight of an unmanned UCAV (Pilot.Category.Mechanical, e.g. Q-4D Hammerhead, FQ-102 Hydra). "
                     + "0.5 = 2 UCAVs per 1 AI slot (also applied in RolePools); 1.0 = vanilla behavior.",
                     new AcceptableValueRange<float>(0f, 1f)));
             MaxPhysicalAiMultiplier = cfg.Bind(so, "MaxPhysicalAiMultiplier", 2.0f,

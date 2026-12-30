@@ -269,6 +269,37 @@ namespace Nucleus.Tests
             Assert.Equal(-10000, close.X, 3);
         }
 
+        private static readonly XZ Target = new XZ(0, 0);
+
+        private static float Standoff(System.Func<XZ, float> risk, double fromX = -100000, float min = 25000f, float max = 75000f)
+            => PushTiming.SafeStandoff(new XZ(fromX, 0), Target, min, max, 6000f, 0.05f, risk);
+
+        [Fact]
+        public void SafeStandoff_NoRisk_IsTheMinimum() => Assert.Equal(25000f, Standoff(p => 0f), 0);
+
+        [Fact]
+        public void SafeStandoff_WholeOrbitOutsideTheHotZone()
+        {
+            // Hot up to 40 km: a point at 40 km is cold, but the inner side of its orbit is not.
+            float d = Standoff(p => XZ.Distance(p, Target) < 40000 ? 0.5f : 0f);
+            Assert.InRange(d, 46000f, 49000f);
+        }
+
+        [Fact]
+        public void SafeStandoff_NoColdPlace_IsTheOldDistance() => Assert.Equal(75000f, Standoff(p => 0.5f), 0);
+
+        [Fact]
+        public void SafeStandoff_NeverBeyondTheMaximum() => Assert.Equal(25000f, Standoff(p => 0f, min: 30000f, max: 25000f), 0);
+
+        /// <summary>Tracker #165, pkg 14: 24.4 km from the target at a risk of 0.03, sent back to 75 km.</summary>
+        [Fact]
+        public void SafeStandoff_CloseStriker_IsNotSentAway()
+        {
+            float d = Standoff(p => 0.03f, fromX: -24400);
+            XZ hold = PushTiming.Holding(new XZ(-24400, 0), Target, d);
+            Assert.InRange(XZ.Distance(hold, new XZ(-24400, 0)), 0.0, 5000.0);
+        }
+
         [Fact]
         public void Push_SlowestPlusMargin_CappedAndImmediate()
         {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using Nucleus.AI.Airfield;
 using Nucleus.Core;
 using Nucleus.Core.Diagnostics;
 using Nucleus.Pure.Airfield;
@@ -33,7 +34,6 @@ namespace Nucleus.AI.Logistics
         private static readonly System.Reflection.FieldInfo StateField = AccessTools.Field(typeof(MobileArtilleryAI), "currentState");
         private static readonly AccessTools.FieldRef<GroundVehicle, PathfindingAgent> PathfinderRef = SafePathfinder();
         private static readonly Dictionary<uint, Move> Moves = new Dictionary<uint, Move>(8);
-        private static readonly Dictionary<Airbase, ParkingSpot> Spots = new Dictionary<Airbase, ParkingSpot>(8);
 
         private static AccessTools.FieldRef<GroundVehicle, PathfindingAgent> SafePathfinder()
         {
@@ -51,13 +51,12 @@ namespace Nucleus.AI.Logistics
         public static void Reset()
         {
             Moves.Clear();
-            Spots.Clear();
         }
 
         /// <summary>True: do not attack from here, it is moving off a taxiway.</summary>
         public static bool PutOffAttack(MobileArtilleryAI ai, GroundVehicle vehicle)
         {
-            if (AirfieldConfig.KeepTaxiwaysClear == null || !AirfieldConfig.KeepTaxiwaysClear.Value || StateField == null || PathfinderRef == null
+            if (!Taxiways.KeepClear || StateField == null || PathfinderRef == null
                 || vehicle == null || vehicle.disabled || !vehicle.IsServer || vehicle.NetworkHQ == null || vehicle.UnitCommand == null
                 || vehicle.GetHoldPosition() || vehicle.UnitCommand.GetCommandCached().FromPlayer
                 || Convert.ToInt32(StateField.GetValue(ai)) != DrivingToDestination
@@ -68,7 +67,7 @@ namespace Nucleus.AI.Logistics
             uint id = vehicle.persistentID.Id;
             float now = Time.timeSinceLevelLoad;
             GlobalPosition at = vehicle.GlobalPosition();
-            ParkingSpot spots = SpotsOf(airbase);
+            ParkingSpot spots = Taxiways.Of(airbase);
             Moves.TryGetValue(id, out Move move);
             if (move != null && now - move.Since > ForgetSeconds)
             {
@@ -133,38 +132,6 @@ namespace Nucleus.AI.Logistics
             return !Physics.Linecast(from.ToLocalPosition() + Vector3.up * 2f, hit.point + Vector3.up * 2f, PhysicsLayers.StaticsMask)
                 && LogisticsDirector.HasWay(from, ground);
         }
-
-        private static ParkingSpot SpotsOf(Airbase airbase)
-        {
-            if (Spots.TryGetValue(airbase, out ParkingSpot spots))
-            {
-                return spots;
-            }
-            spots = new ParkingSpot();
-            RoadPathfinding.RoadNetwork network = airbase.GetTaxiNetwork();
-            if (network != null && network.Exists())
-            {
-                foreach (RoadPathfinding.Road road in network.roads)
-                {
-                    for (int i = 1; i < road.points.Count; i++)
-                    {
-                        spots.Add(Point(road.points[i - 1]), Point(road.points[i]), 0f);
-                    }
-                }
-            }
-            for (int i = 0; airbase.runways != null && i < airbase.runways.Length; i++)
-            {
-                Airbase.Runway r = airbase.runways[i];
-                if (r != null && r.Start != null && r.End != null)
-                {
-                    spots.Add(Point(r.Start.GlobalPosition()), Point(r.End.GlobalPosition()), r.GetWidth() * 0.5f);
-                }
-            }
-            Spots[airbase] = spots;
-            return spots;
-        }
-
-        private static TaxiPoint Point(GlobalPosition p) => new TaxiPoint(p.x, p.y, p.z);
 
         private static void Trace(GroundVehicle vehicle, string action, GlobalPosition pos, float dist)
         {

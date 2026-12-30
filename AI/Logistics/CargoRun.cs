@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using Nucleus.AI.Brain;
 using Nucleus.AI.Terrain;
 using Nucleus.Core;
+using Nucleus.Core.Diagnostics;
 using Nucleus.Patches;
+using Nucleus.Pure.Diagnostics;
 using Nucleus.Pure.Logistics;
 using Nucleus.Pure.Risk;
 using UnityEngine;
@@ -22,6 +25,7 @@ namespace Nucleus.AI.Logistics
         private const float LowerAfterFirstMeters = 30f;
         private const double FireRetrySeconds = 0.1;
         private const double DoorRepeatSeconds = 1.0;
+        private const double EmergencyCheckSeconds = 0.25;
         /// <summary>Distance to the target at which the heading of the drop is chosen.</summary>
         private const float PlanMeters = 14000f;
         private const float MaxShiftMeters = 1500f;
@@ -296,9 +300,9 @@ namespace Nucleus.AI.Logistics
             float distance = to.magnitude;
             if (task.RunActive)
             {
-                // A ship may turn: the run follows its point until shortly before the release. A plane may start the run before it has turned in.
-                if (!(task.DropPlanned && task.DropTurned) && (task.OverWater || task.IsPlane) && !task.RunMissed && task.FirstDropAt <= 0.0 && distance > 1f
-                    && NavalDrop.KeepAiming(distance, aircraft.speed, task.RunAim))
+                // A ship may turn: the run follows its point until shortly before the release. An aircraft may start the run before it has turned in.
+                if (AirdropRun.FollowsTarget(task.DropPlanned && task.DropTurned, task.RunMissed, task.FirstDropAt > 0.0, distance, aircraft.speed,
+                    task.RunAim))
                 {
                     task.RunDir = to / distance;
                 }
@@ -464,12 +468,228 @@ namespace Nucleus.AI.Logistics
             }
         }
 
+        /// <summary>
+        /// CD9 (tracker #156): lets the load go before the aircraft is lost. Every physics step in the transport states; the reason is looked up 4 times a second.
+        /// </summary>
+        public static void StepEmergency(BotState bot, Aircraft aircraft, Pilot pilot, LogisticsDirector.HeloTask task, float now)
+        {
+            if (bot == null || task.Delivered || task.Troops || aircraft.rb == null || !aircraft.IsServer || aircraft.Player != null
+                || LogisticsConfig.EmergencyDrop == null || !LogisticsConfig.EmergencyDrop.Value || aircraft.HasEjected())
+            {
+                return;
+            }
+            if (now >= task.EmergencyCheckAt)
+            {
+                task.EmergencyCheckAt = now + EmergencyCheckSeconds;
+                CheckEmergency(bot, aircraft, task, now);
+            }
+            if (task.Emergency == EmergencyCause.None)
+            {
+                return;
+            }
+            WeaponStation station = LoadedStation(aircraft);
+            if (station == null)
+            {
+                return;
+            }
+            if (!CanReleaseNow(aircraft, task, out string block))
+            {
+                if (block != task.EmergencyBlock)
+                {
+                    TraceEmergency(bot, aircraft, task, "blocked", block);
+                }
+                task.EmergencyBlock = block;
+            }
+            else
+            {
+                task.EmergencyBlock = null;
+                OpenDoors(aircraft, station, task, now);
+                if (EmergencyDrop.Releases(task.Emergency, task.MissileSeconds))
+                {
+                    int dropped = Release(aircraft, pilot, station, task, now);
+                    if (dropped > 0)
+                    {
+                        task.EmergencyUnits += dropped;
+                        task.EmergencyDelivers = EmergencyDrop.Delivers(LandingToTarget(aircraft, task, out bool way), way);
+                        TraceEmergency(bot, aircraft, task, "drop", null);
+                    }
+                }
+            }
+            if (task.CrewSince > 0.0 && CountUnits(aircraft, out _) > 0 && !CrewStays(aircraft, task, now))
+            {
+                // Vanilla looks again only every 5 s, and the ground is near.
+                TraceEmergency(bot, aircraft, task, "eject", task.EmergencyBlock);
+                task.CrewSince = 0.0;
+                aircraft.StartEjectionSequence();
+            }
+        }
+
+        private static void CheckEmergency(BotState bot, Aircraft aircraft, LogisticsDirector.HeloTask task, float now)
+        {
+            int aboard = CountUnits(aircraft, out int chutes);
+            EmergencyCause cause = EmergencyCause.None;
+            task.MissileSeconds = float.PositiveInfinity;
+            if (aboard > 0)
+            {
+                var input = new EmergencyInput { Aboard = aboard, Chutes = chutes, Severe = DamageCheck.Severe(bot, now) };
+                input.MissileSeconds = task.MissileSeconds = TransportDefence.MissileSeconds(aircraft);
+                if (!input.Severe && input.MissileSeconds <= EmergencyDrop.DoorSeconds && !task.OverWater)
+                {
+                    input.TargetMeters = LandingToTarget(aircraft, task, out input.HasWay);
+                }
+                cause = EmergencyDrop.Cause(in input);
+            }
+            if (cause == task.Emergency)
+            {
+                return;
+            }
+            EmergencyCause before = task.Emergency;
+            task.EmergencyBlock = null;
+            if (cause != EmergencyCause.None)
+            {
+                task.Emergency = cause;
+                TraceEmergency(bot, aircraft, task, "begin", null);
+            }
+            else
+            {
+                if (before == EmergencyCause.Missile && aboard > 0)
+                {
+                    TraceEmergency(bot, aircraft, task, "clear", null); // the rest of the load goes on
+                }
+                task.Emergency = cause;
+            }
+        }
+
+        /// <summary>From where a unit released now comes down to the target, and whether it can drive there.</summary>
+        private static float LandingToTarget(Aircraft aircraft, LogisticsDirector.HeloTask task, out bool hasWay)
+        {
+            GlobalPosition self = aircraft.GlobalPosition();
+            Vector3 way = aircraft.rb.linearVelocity * (AirdropRun.DriftSeconds + AirdropRun.ExitSeconds);
+            var landing = new XZ(self.x + way.x, self.z + way.z);
+            var target = new XZ(task.TargetPos.x, task.TargetPos.z);
+            float distance = (float)XZ.Distance(landing, target);
+            hasWay = distance <= LogisticsPlanner.MaxPostDropDriveMeters && LogisticsDirector.HasDryPath(landing, target)
+                && DropGround.IsReachable(GroundOrNull, landing, target);
+            return distance;
+        }
+
+        private static bool CanReleaseNow(Aircraft aircraft, LogisticsDirector.HeloTask task, out string block)
+        {
+            Vector3 velocity = aircraft.rb.linearVelocity;
+            float vy = velocity.y;
+            velocity.y = 0f;
+            // Supplies for a ship float.
+            bool dry = task.OverWater || LogisticsDirector.IsDropCorridorDry(aircraft.GlobalPosition(), velocity, AirdropRun.Lead(velocity.magnitude));
+            block = !dry ? "water" : EmergencyDrop.CanRelease(aircraft.radarAlt, vy, true) ? null : "low";
+            return block == null;
+        }
+
+        /// <summary>Vanilla would eject the crew now: true = it stays, because units still come out.</summary>
+        public static bool HoldCrew(BotState bot, Aircraft aircraft, LogisticsDirector.HeloTask task, float now)
+        {
+            if (task.EmergencyUnits > 0 && CountUnits(aircraft, out _) == 0 && now - task.LastDropAt < LogisticsDirector.LastUnitOutSeconds + 1.5)
+            {
+                return EmergencyDrop.CanRelease(aircraft.radarAlt, aircraft.rb.linearVelocity.y, true); // EndEmergency is about to send it home, where V60 decides
+            }
+            if (task.Emergency != EmergencyCause.Damage || !CrewStays(aircraft, task, now))
+            {
+                return false;
+            }
+            if (task.CrewSince <= 0.0)
+            {
+                task.CrewSince = now;
+                TraceEmergency(bot, aircraft, task, "crew", null);
+            }
+            return true;
+        }
+
+        private static bool CrewStays(Aircraft aircraft, LogisticsDirector.HeloTask task, float now)
+        {
+            CountUnits(aircraft, out int chutes);
+            return EmergencyDrop.CrewStays(chutes, CanReleaseNow(aircraft, task, out _), task.CrewSince > 0.0 ? now - task.CrewSince : 0.0);
+        }
+
+        /// <summary>
+        /// Once a second, when the last unit left in an emergency: ends the task as soon as that unit is out and has its orders. True = the caller stops.
+        /// </summary>
+        public static bool EndEmergency(Aircraft aircraft, Pilot pilot, LogisticsDirector.HeloTask task, int cargoLeft, double now)
+        {
+            if (cargoLeft > 0 || task.EmergencyUnits == 0)
+            {
+                return false;
+            }
+            if (now - task.LastDropAt < LogisticsDirector.LastUnitOutSeconds)
+            {
+                return true;
+            }
+            TraceEmergency(BotRegistry.Get(aircraft), aircraft, task, "end", task.EmergencyDelivers ? "delivered" : "far");
+            if (task.EmergencyDelivers)
+            {
+                LogisticsDirector.OnHeloCargoDeployed(aircraft, task, task.DroppedCount);
+            }
+            else
+            {
+                LogisticsDirector.AbortAirTask(aircraft, task, "emergency"); // opens the need again
+            }
+            pilot.SwitchState(task.IsPlane ? pilot.AILandingState : (PilotBaseState)pilot.AIHeloLandingState);
+            return true;
+        }
+
+        private static void TraceEmergency(BotState bot, Aircraft aircraft, LogisticsDirector.HeloTask task, string action, string detail)
+        {
+            var e = TraceEvent.Of(Subsystem.Logistics, TraceKind.CargoEmergency);
+            e.A = action;
+            e.B = task.Emergency == EmergencyCause.Missile ? "missile" : "damage";
+            e.C = detail;
+            e.I0 = task.NeedId;
+            e.I1 = CountUnits(aircraft, out int chutes);
+            e.I2 = chutes;
+            e.F0 = aircraft.radarAlt;
+            e.F1 = aircraft.rb.linearVelocity.y;
+            e.F2 = aircraft.speed;
+            e.F3 = LandingToTarget(aircraft, task, out _);
+            e.F4 = float.IsInfinity(task.MissileSeconds) ? float.NaN : task.MissileSeconds;
+            e.F5 = aircraft.partDamageTracker != null ? aircraft.partDamageTracker.GetDetachedRatio() : 0f;
+            TraceLog.Emit(ref e, bot);
+        }
+
+        /// <summary>Units still aboard, and how many of them have a parachute.</summary>
+        private static int CountUnits(Aircraft aircraft, out int chutes)
+        {
+            chutes = 0;
+            int units = 0;
+            for (int s = 0; CarriedUnitsRef != null && aircraft.weaponStations != null && s < aircraft.weaponStations.Count; s++)
+            {
+                WeaponStation ws = aircraft.weaponStations[s];
+                for (int w = 0; ws != null && ws.Ammo > 0 && ws.Weapons != null && w < ws.Weapons.Count; w++)
+                {
+                    List<CarriedUnit> carried = ws.Weapons[w] is UnitCargo bay ? CarriedUnitsRef(bay) : null;
+                    for (int c = 0; carried != null && c < carried.Count; c++)
+                    {
+                        UnitDefinition def = carried[c] != null ? carried[c].GetDefinition() : null;
+                        units += def != null ? 1 : 0;
+                        chutes += def != null && def.IsAirdroppable ? 1 : 0;
+                    }
+                }
+            }
+            return units;
+        }
+
         /// <summary>Does nothing but open the doors while they are shut, and nothing while the last unit still slides out.</summary>
         private static void Fire(Aircraft aircraft, Pilot pilot, WeaponStation station, LogisticsDirector.HeloTask task, double now)
         {
+            if (Release(aircraft, pilot, station, task, now) > 0 && task.FirstDropAt <= 0.0)
+            {
+                task.FirstDropAt = now;
+            }
+        }
+
+        /// <summary>One release, also outside a run; returns the units that left.</summary>
+        private static int Release(Aircraft aircraft, Pilot pilot, WeaponStation station, LogisticsDirector.HeloTask task, double now)
+        {
             if (now - task.FireTriedAt < FireRetrySeconds)
             {
-                return;
+                return 0;
             }
             task.FireTriedAt = now;
             if (aircraft.weaponManager != null)
@@ -482,11 +702,7 @@ namespace Nucleus.AI.Logistics
             if (dropped <= 0)
             {
                 task.RunBlock = "doors";
-                return;
-            }
-            if (task.FirstDropAt <= 0.0)
-            {
-                task.FirstDropAt = now;
+                return 0;
             }
             task.LastDropAt = now;
             task.RunBlock = null; // from here on what holds the next unit
@@ -496,6 +712,7 @@ namespace Nucleus.AI.Logistics
             {
                 pilot.flightInfo.LastCargoDelivery = (float)now;
             }
+            return dropped;
         }
 
         private static void OpenDoors(Aircraft aircraft, WeaponStation station, LogisticsDirector.HeloTask task, double now)

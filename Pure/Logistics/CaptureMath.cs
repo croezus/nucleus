@@ -65,7 +65,24 @@ namespace Nucleus.Pure.Logistics
             return (objective ? 100f : 0f) - 40f * risk / Math.Max(0.01f, maxRisk) - distanceMeters / 1000f;
         }
 
+        /// <summary>
+        /// A target that is worth one helicopter even while the own airbases are under some pressure: no known air defence, at most half the
+        /// risk a transport may take, and near.
+        /// </summary>
+        public static bool IsEasy(float risk, float maxRisk, float distanceMeters, int knownAirDefence)
+        {
+            return knownAirDefence <= 0 && risk <= maxRisk * EasyRiskShare && distanceMeters <= EasyCaptureMeters;
+        }
+
+        /// <summary>Whether a faction with this stance flies a capture. One airbase under pressure is enough to end the offensive.</summary>
+        public static bool Allowed(LogisticsStance stance, bool easy)
+        {
+            return stance == LogisticsStance.Offensive || (easy && stance == LogisticsStance.Balanced);
+        }
+
         public const float MaxCaptureMeters = 40000f;
+        public const float EasyCaptureMeters = 25000f;
+        public const float EasyRiskShare = 0.5f;
         /// <summary>A capture must succeed within this time on the ground, s; the helicopter leaves after <see cref="MaxHoldSeconds"/>.</summary>
         public const float PlannedSeconds = 60f;
         public const double MaxHoldSeconds = 120.0;

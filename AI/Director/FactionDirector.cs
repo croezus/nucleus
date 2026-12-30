@@ -357,6 +357,8 @@ namespace Nucleus.AI.Director
                 AllowNuclear = role == MissionType.Strike && NuclearAllowed(s, r),
                 Contested = Contested(r),
                 Kind = role == MissionType.Strike ? EffectiveStrikeKind(r) : StrikeKind.General,
+                TargetKind = r.Kind,
+                MissileDefence = isTbm,
                 TargetProfile = tp,
                 Stratobomb = role == MissionType.Strike && r.Stratobomb,
                 StratobombMaxRcs = DirectorConfig.StratobombMaxCleanRcs != null ? DirectorConfig.StratobombMaxCleanRcs.Value : Pure.Brain.StratobombLogic.DefaultMaxCleanRcs,
@@ -655,6 +657,18 @@ namespace Nucleus.AI.Director
                 return StrikeKind.Standoff;
             }
             return r.Kind;
+        }
+
+        /// <summary>What the target of a strike is without the SAMs over it, for <see cref="PackagePlanner.Fill"/>; null for other missions.</summary>
+        private static StrikeKind? TargetKindOf(MissionRequest r) => r.Type == MissionType.Strike && !r.Stratobomb ? r.Kind : (StrikeKind?)null;
+
+        /// <summary>The aircraft has stores left for the strike; an attack helicopter needs no stand-off weapon for a light target (CH1).</summary>
+        private static bool CanFlyStrike(Aircraft aircraft, in Capability cap, MissionRequest r, bool suppressed = false)
+        {
+            float threat = r.ThreatRange;
+            StrikeKind kind = EffectiveStrikeKind(r);
+            HeloCasPolicy.StrikeTerms(SortieFactory.CloseCasRange > 0f && SortieFactory.IsAttackHelo(aircraft.definition), r.Kind, ref threat, ref kind);
+            return cap.CanFlyStrike(threat, kind, suppressed);
         }
 
         private static StrikeKind StrikeKindOf(uint unitId)

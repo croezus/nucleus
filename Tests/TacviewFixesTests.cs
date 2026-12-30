@@ -247,6 +247,10 @@ namespace Nucleus.Tests
             Assert.True(TakeoffDirection.DeckTooShort(70f, false, 150f));
             Assert.False(TakeoffDirection.DeckTooShort(70f, true, 150f));
             Assert.False(TakeoffDirection.DeckTooShort(250f, false, 150f));
+            // HY1: a destroyer has no runway; a rocket-launched drone leaves it, a plane does not.
+            Assert.True(TakeoffDirection.CanLeaveDeck(false, 0f, false, 150f));
+            Assert.False(TakeoffDirection.CanLeaveDeck(true, 0f, false, 150f));
+            Assert.True(TakeoffDirection.CanLeaveDeck(true, 250f, false, 150f));
         }
     }
 }

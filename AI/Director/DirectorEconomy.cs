@@ -1007,6 +1007,7 @@ namespace Nucleus.AI.Director
                     w.IncomeKillsFromSorties += dealerReward;
                     SortieEconRecord rec = GetOrCreateMissionSortie(w, kv.Key.Id, dealerPu);
                     rec.AddKill(category, dealerReward, victimUnitValue * share);
+                    w.Losses.OnKill(rec.FlownRole, rec.UnitName, victimUnitValue * share);
                     EmitSortie(dealerHq, w, rec, "kill", dealerReward);
                     AirframeEconStats st = StatsOf(w, dealerPu.definition.unitName);
                     st.KillRevenue += dealerReward;
@@ -1475,7 +1476,7 @@ namespace Nucleus.AI.Director
                 EmitSortie(hq, w, rec, aircraft.disabled ? "lost" : "removed", 0f);
                 if (aircraft.disabled)
                 {
-                    w.Losses.OnLost(rec.FlownRole, rec.UnitName);
+                    w.Losses.OnLost(rec.FlownRole, rec.UnitName, rec.HullReplacementValue);
                     if (rec.Role == MissionType.Soj)
                     {
                         w.SojLostAt = rec.EndTime;

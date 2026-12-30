@@ -11,6 +11,10 @@ namespace Nucleus.Pure.Director
         public XZ Pos;
         public float VelX;
         public float VelZ;
+        /// <summary>m ASL.</summary>
+        public float Altitude;
+        /// <summary>Seconds since the faction last saw it.</summary>
+        public float TrackAge;
         /// <summary>Observable airframe class: strategic bomber, heavy attacker, or Mercator-class support plane.</summary>
         public bool IsHeavyOrBomber;
         /// <summary>Observable AWACS / radome aircraft.</summary>

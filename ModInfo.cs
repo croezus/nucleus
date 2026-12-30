@@ -9,8 +9,8 @@ namespace Nucleus
 
         public const string Name = "Project Nucleus";
 
-        /// <summary>The only place the version is set; the csproj reads it from here. Every commit that changes the mod raises the last number.</summary>
-        public const string Version = "1.0.2";
+        /// <summary>The only place the version is set; the csproj reads it from here. It changes only when the author asks for it.</summary>
+        public const string Version = "1.0.3";
 
         /// <summary>
         /// Version and commit of this dll, "0.22.10+079c40d1b2"; ".dirty" at the end = built with uncommitted changes in src, "+unknown" =

@@ -118,7 +118,7 @@ namespace Nucleus.Tests
         public static IEnumerable<object[]> Fields()
         {
             yield return new object[] { AirfieldFixtures.Airport3Roads, AirfieldFixtures.Airport3Runways, AirfieldFixtures.Airport3Hangars, 6 };
-            yield return new object[] { AirfieldFixtures.AirbaseSwRoads, AirfieldFixtures.AirbaseSwRunways, AirfieldFixtures.AirbaseSwHangars, 8 };
+            yield return new object[] { AirfieldFixtures.AirbaseSwRoads, AirfieldFixtures.AirbaseSwRunways, AirfieldFixtures.AirbaseSwHangars, 9 };
             yield return new object[] { AirfieldFixtures.Airbase8Roads, AirfieldFixtures.Airbase8Runways, AirfieldFixtures.Airbase8Hangars, 0 };
         }
 
@@ -164,6 +164,65 @@ namespace Nucleus.Tests
                 gained += any ? 1 : 0;
             }
             Assert.Equal(expected, gained);
+        }
+
+        private static QuickStrips Airbase1() => Load(AirfieldFixtures.Airbase1Roads, AirfieldFixtures.Airbase1Runways);
+        private static readonly TaxiPoint Airbase1Start = new TaxiPoint(-11176.5f, 583.4f, -30620.4f);
+
+        /// <summary>Bookmark 6 of tracker #133: 435 m of taxiway straight out of the shelter, over two junctions; the search saw 154 m.</summary>
+        [Fact]
+        public void Straight_GoesOnOverAJunctionOfSeveralRoadEnds()
+        {
+            List<QuickStrip> s = Airbase1().Find(new TaxiPoint(-11018f, 583f, -30128f), -0.09f, -1f, Airbase1Start, 367f, true, 15f, 8, out _);
+            Assert.NotEmpty(s);
+            Assert.Equal(-1, s[0].Runway);
+            Assert.InRange(s[0].Length, 400f, 440f);
+            Assert.InRange(s[0].TaxiMeters, 0f, 60f);
+            Assert.True(s[0].Saving > 40f);
+        }
+
+        /// <summary>Bookmark 9: 250 m from the runway start, and no taxiway straight long enough on the way. A queue does not change that.</summary>
+        [Theory]
+        [InlineData(0)]
+        [InlineData(4)]
+        public void ShelterNextToTheRunway_HasNoStrip(int ahead)
+        {
+            Assert.Empty(Airbase1().Find(new TaxiPoint(-11319f, 583f, -30801f), 0.78f, 0.63f, Airbase1Start, 423f, true, 5f, 8, out bool longEnough, ahead));
+            Assert.True(longEnough);
+        }
+
+        /// <summary>The wait behind those already on the way counts as saved, but only on a straight that begins before the end of their line.</summary>
+        [Fact]
+        public void Queue_CountsAsSaved_WhereItsEndIsNotInTheWay()
+        {
+            QuickStrips strips = Airbase1();
+            var hangar = new TaxiPoint(-10894f, 583f, -30262f);
+            Assert.Empty(strips.Find(hangar, -0.99f, 0.1f, Airbase1Start, 400f, true, 30f, 8, out _));
+            List<QuickStrip> s = strips.Find(hangar, -0.99f, 0.1f, Airbase1Start, 400f, true, 30f, 8, out _, 2);
+            Assert.NotEmpty(s);
+            Assert.All(s, x => Assert.Equal(-1, x.Runway));
+            Assert.Equal(2 * QuickStrips.QueueSeconds, s[0].Wait);
+            Assert.InRange(s[0].Saving - s[0].Wait, 10f, 20f);
+            Assert.Empty(strips.Find(hangar, -0.99f, 0.1f, Airbase1Start, 400f, true, 30f, 8, out _, 12)); // the line reaches back past it
+        }
+
+        /// <summary>The longest quick takeoffs flown so far, run / need: what is asked for stays 10 to 20 % above it.</summary>
+        [Theory]
+        [InlineData("KR-67 Ifrit", 0.76f)]
+        [InlineData("T/A-30 Compass", 0.73f)]
+        [InlineData("EW-25 Medusa", 0.51f)]
+        public void FlownRuns_ShortenTheNeed_WithAMargin(string type, float flown)
+        {
+            Assert.InRange(TakeoffRun.Flown(type), 1.1f * flown, 1.2f * flown);
+        }
+
+        [Fact]
+        public void TypesWithoutRoomOrData_KeepTheirNeed()
+        {
+            Assert.Equal(1f, TakeoffRun.Flown("FS-20 Vortex")); // flown 0.93
+            Assert.Equal(1f, TakeoffRun.Flown("FS-12 Revoker")); // four cases
+            Assert.Equal(1f, TakeoffRun.Flown("new"));
+            Assert.Equal(1f, TakeoffRun.Flown(null));
         }
 
         [Fact]

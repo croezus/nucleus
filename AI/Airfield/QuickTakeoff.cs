@@ -132,15 +132,17 @@ namespace Nucleus.AI.Airfield
             PullLaw pull = TakeoffRun.Pull(ap.takeoffSpeed, ap.verticalLanding, tw, aircraft.maxRadius);
             float most = aircraft.definition.aircraftInfo != null ? aircraft.definition.aircraftInfo.maxWeight : 0f;
             float share = most > 1f ? Mathf.Clamp(aircraft.GetMass() / most, 0.3f, 1.3f) : 1f;
-            float need = TakeoffRun.Needed(aircraft.definition.unitName, share, aircraft.airDensity, ap.takeoffSpeed, tw, pull.RunShare);
+            float need = TakeoffRun.Needed(aircraft.definition.unitName, share, aircraft.airDensity, ap.takeoffSpeed, tw, pull.RunShare)
+                * TakeoffRun.Flown(aircraft.definition.unitName);
             if (float.IsNaN(need))
             {
                 Trace(bot, "refused", "unknown_run", null, need);
                 return;
             }
             Vector3 nose = aircraft.transform.forward;
+            int ahead = RunwayControl.OnTheWay(aircraft, airbase, destination.position);
             List<QuickStrip> found = field.Strips.Find(Point(aircraft.GlobalPosition()), nose.x, nose.z, Point(destination.GlobalPosition()), need,
-                AirfieldConfig.QuickTakeoffFromRunway.Value, AirfieldConfig.QuickTakeoffMinSaving.Value, Candidates, out bool longEnough);
+                AirfieldConfig.QuickTakeoffFromRunway.Value, AirfieldConfig.QuickTakeoffMinSaving.Value, Candidates, out bool longEnough, ahead);
             string why = longEnough ? "no_saving" : "too_short";
             for (int i = 0; i < found.Count; i++)
             {
@@ -648,6 +650,7 @@ namespace Nucleus.AI.Airfield
                 e.F1 = plan.Strip.Length;
                 e.F2 = plan.Strip.TaxiMeters;
                 e.F3 = plan.Strip.Saving;
+                e.F7 = plan.Strip.Wait;
                 e.F4 = a != null ? a.speed : float.NaN;
                 e.F5 = plan.RunFromAt >= 0f && a != null ? FastMath.Distance(plan.RunFrom, a.GlobalPosition()) : float.NaN;
                 e.F6 = plan.RunFromAt >= 0f ? Time.timeSinceLevelLoad - plan.RunFromAt : float.NaN;

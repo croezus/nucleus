@@ -61,7 +61,7 @@ namespace Nucleus.AI.Tactics
                     return false;
                 }
             }
-            // 0.22.5: A-G launch range discipline — close into effective range when corridor ahead is safe (never holds ARAD or cruise missiles).
+            // 0.22.5: A-G launch range discipline — close into effective range when corridor ahead is safe (never holds cruise missiles; ARADs have their own distance).
             WeaponStation currentWeaponStation = aircraft != null && aircraft.weaponManager != null
                 ? aircraft.weaponManager.currentWeaponStation : null;
             WeaponInfo wi = currentWeaponStation != null ? currentWeaponStation.WeaponInfo : null;
@@ -117,6 +117,15 @@ namespace Nucleus.AI.Tactics
                         reason = ReasonRangeHold;
                         return false;
                     }
+                    // BL1: an ARAD from far out is shot down on its way. Not while the bot is locked or shot at: then it fires at once.
+                    float aradClose = isArad && !salvoActive
+                        ? AgLaunchRange.AradCloseMeters(BrainConfig.AradCloseRange.Value, Director.TargetGate.SurfaceAdRange(target)) : 0f;
+                    if (AgLaunchRange.ShouldCloseInWithArad(range, aradClose, riskHere, riskAhead, alr)
+                        && Time.timeSinceLevelLoad - bot.Brain.LastLockAt > SelfDefenceLockMemorySeconds && !HasActiveMissileThreat(bot))
+                    {
+                        reason = ReasonRangeHold;
+                        return false;
+                    }
                     // Fire-time suppression gate: hold ARADs and long-range AGMs (>= 20 km / cruise) against active,
                     // unjammed radar SAMs when an EW/SOJ asset is airborne or in-package, requesting jamming first.
                     // Skipped while a coordinated salvo is active so two waits do not stack.
@@ -153,7 +162,8 @@ namespace Nucleus.AI.Tactics
                                 MaxHoldSeconds = maxHold,
                                 Range = horiz,
                                 SalvoRounds = isOverHorizon ? Director.TargetGate.CountMatchingCruiseAmmo(aircraft) : 0,
-                                NoHoldInside = isArad && Risk.RiskRoutes.TryCurrentSeadPoint(bot, out SeadPoint launch, out _) ? launch.Distance : 0f,
+                                NoHoldInside = isArad && Risk.RiskRoutes.TryCurrentSeadPoint(bot, out SeadPoint launch, out _)
+                                    ? Mathf.Max(launch.Distance, aradClose) : aradClose,
                             };
                             if (SuppressionGate.ShouldHoldForJam(in gateInp))
                             {

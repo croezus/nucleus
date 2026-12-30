@@ -325,9 +325,10 @@ namespace Nucleus.Pure.Risk
                         nonRadar -= subAll - subRadar;
                     }
                     if (nonRadar < AdEpsilon) nonRadar = 0f;
+                    float stealthResolved = 0f;
                     // Mathematical invariant: c.RadarAd[i] is stamped at RefRcs = 1.0; stealth strictly shrinks radar reach.
-                    float stealthRadar = c.RadarAd[i] > AdEpsilon ? mask.StealthRadarAdLogIn(this, cx, cz, band) : 0f;
-                    ad = nonRadar + stealthRadar;
+                    float stealthRadar = c.RadarAd[i] > AdEpsilon ? mask.StealthRadarAdLogIn(this, cx, cz, band, out stealthResolved) : 0f;
+                    ad = nonRadar + stealthRadar + stealthResolved;
                 }
                 else if (mask.Count > 0)
                 {
@@ -402,10 +403,11 @@ namespace Nucleus.Pure.Risk
                 nonRadar = 0f;
             }
             float radarAd;
+            float radarResolved = 0f; // IC2: already judged by the radar of the site itself
             if (mask.HasStealth)
             {
                 // O(1) early-out: if RefRcs (1.0) has zero radar SAM coverage here, stealth (RcsFactor < 1.0) is guaranteed zero.
-                radarAd = c.RadarAd[i] > AdEpsilon ? mask.StealthRadarAdLogIn(this, cx, cz, band) : 0f;
+                radarAd = c.RadarAd[i] > AdEpsilon ? mask.StealthRadarAdLogIn(this, cx, cz, band, out radarResolved) : 0f;
                 if (mask.Count > 0)
                 {
                     mask.AdLogInSplit(this, cx, cz, band, out float subAll, out float subRadar);
@@ -449,7 +451,7 @@ namespace Nucleus.Pure.Risk
                 }
             }
 
-            float ad = nonRadar + radarAd;
+            float ad = nonRadar + radarAd + radarResolved;
             if (mask.HasIrScale && c.IrAd[i] > AdEpsilon)
             {
                 // O(1) IR-SAM risk scaling by this aircraft's IR signature and remaining flare count.

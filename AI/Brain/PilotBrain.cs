@@ -65,6 +65,29 @@ namespace Nucleus.AI.Brain
         public float At;
     }
 
+    /// <summary>Lets a <c>target_hold</c> event through when the verdict or the pair of targets changes, else every 5 s.</summary>
+    internal struct HoldTraceGate
+    {
+        private const float RepeatSeconds = 5f;
+        private string _mode;
+        private uint _target;
+        private uint _other;
+        private float _nextAt;
+
+        public bool Pass(string mode, uint target, uint other, float now)
+        {
+            if (mode == _mode && target == _target && other == _other && now < _nextAt)
+            {
+                return false;
+            }
+            _mode = mode;
+            _target = target;
+            _other = other;
+            _nextAt = now + RepeatSeconds;
+            return true;
+        }
+    }
+
     /// <summary>
     /// The pilot brain of one bot (ROADMAP phase 3b), kept in <c>BotState.Brain</c>. Plain state; the logic is in <see cref="BrainLoop"/>
     /// and the mode classes. Cleared with the bot.
@@ -129,7 +152,10 @@ namespace Nucleus.AI.Brain
 
         /// <summary>When <see cref="Target"/> last changed, and when a held target was last traced (<see cref="Pure.Brain.TargetHold"/>).</summary>
         public float TargetSince = float.NegativeInfinity;
-        public float NextHoldTraceAt;
+        public HoldTraceGate HoldTrace;
+        /// <summary>The unarmed enemy close by that is shot before the bot turns to a far armed one (<see cref="Pure.Brain.FinishNear"/>).</summary>
+        public FinishNearState Finish;
+        public HoldTraceGate FinishTrace;
 
         // Spikes from aircraft radars (RWR).
         public Unit LastSpiker;
@@ -266,6 +292,12 @@ namespace Nucleus.AI.Brain
         /// <summary>Last output of the pitch guard and its time (<c>FlightAssistControl.GuardPitch</c>).</summary>
         public float GuardStick;
         public float GuardAt = float.NegativeInfinity;
+        /// <summary>YW1: wing sweep the game wants (0–1) and when it was last set, only for a type whose rudders fold with the wings;
+        /// rudders held out; slip since the wings were swept.</summary>
+        public float SweepAxis;
+        public float SweepAt = float.NegativeInfinity;
+        public Pure.Brain.RudderLatch Rudders;
+        public Pure.Brain.YawSlipMeter Slip;
         /// <summary>Last <c>helo_pitch_guard</c> trace event (HP1), at most one per 10 s.</summary>
         public float HeloGuardLoggedAt = float.NegativeInfinity;
         /// <summary>Speed first and away from the slope (<see cref="Pure.Brain.SlowClimbPolicy"/>).</summary>
@@ -755,6 +787,10 @@ namespace Nucleus.AI.Brain
         public float JinkPushUntil;
         public float JinkRoll;
         public uint JinkFrom;
+        /// <summary>TU1: the running defence is against a turret.</summary>
+        public bool AgainstTurret;
+        /// <summary>TU1: until then it flies out of the reach of the turret; earlier than <see cref="JinkUntil"/> = the leg after this jink is still to come.</summary>
+        public float TurretLegUntil;
         /// <summary>V10: leaving his gun line in a head-on pass until then, with this bank (as <see cref="JinkRoll"/>).</summary>
         public float HeadOnUntil = float.NegativeInfinity;
         public float HeadOnRoll;

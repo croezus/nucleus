@@ -10,7 +10,7 @@ namespace Nucleus.Patches
 {
     /// <summary>
     /// 0.14.0, bots only (IL 0.34.6 <c>Aircraft.FilterInputs</c>, called by the autopilot every FixedUpdate, before the engines read the
-    /// throttle): a brain bot with flight assist off gets its own stick limiter; a 12 G airframe with it on gets the pitch guard, a transport helicopter its own; a departed fighter is recovered (V14); a pilot about to black out eases the pull, one who is out has no stick (GL1); a bot the brain does not fly gets the MIL cap. Players
+    /// throttle): a brain bot with flight assist off gets its own stick limiter; a 12 G airframe with it on gets the pitch guard, a transport helicopter its own; a departed fighter is recovered (V14); an Alkyon with its rudders folded gets the yaw guard (YW1); a pilot about to black out eases the pull, one who is out has no stick (GL1); a bot the brain does not fly gets the MIL cap. Players
     /// pass straight through (not in the bot registry).
     /// </summary>
     [HarmonyPatch(typeof(Aircraft), nameof(Aircraft.FilterInputs))]
@@ -43,6 +43,7 @@ namespace Nucleus.Patches
                     FlightAssistControl.GuardPitch(__instance, bot.Brain);
                 }
                 FlightAssistControl.RecoverDeparture(__instance, bot);
+                FlightAssistControl.GuardYaw(__instance, bot);
                 GlocControl.Ease(__instance, bot);
                 if (__instance.rb != null)
                 {

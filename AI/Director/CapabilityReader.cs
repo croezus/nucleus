@@ -475,6 +475,8 @@ namespace Nucleus.AI.Director
             f.IsExternalGunpod = isExternalGunpod;
             f.GroundOrdnance = w.bomb || w.glideBomb || w.laserGuided;
             f.OverHorizon = w.overHorizon;
+            f.VolleyMissile = Pure.Tactics.RocketSalvo.IsVolleyMissile(w.overHorizon, w.missile, w.nuclear, role.antiSurface, role.antiRadar,
+                w.targetRequirements.maxRange);
             f.Ballistic = meta.Ballistic;
             f.GlideBomb = w.glideBomb;
             f.IsGravityBomb = w.bomb && !w.glideBomb;

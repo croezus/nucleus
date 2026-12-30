@@ -101,6 +101,128 @@ namespace Nucleus.Tests
             Assert.False(SortieGates.CanFitSlot(SortieGates.RemainingSlots(16f, 16f, 0f), HeloCasPolicy.MinFreeSlots, 16, 32));
         }
 
+        /// <summary>
+        /// The Anvil of tracker #145 (request 65, 558 s): 9.4 km from a helibase, a StratoLance 25 km away reaches it on paper.
+        /// </summary>
+        private static SortieDemand UnderFarSam(params (double Km, float Risk)[] risks)
+        {
+            SortieDemand d = Demand(StrikeKind.Standoff);
+            d.TargetKind = StrikeKind.AntiArmor;
+            d.ThreatRange = 50000f;
+            d.EstimatedLossProb = 0.64f;
+            d.TargetProfile = new TargetProfile { RadarSamCount = 3, MaxRadarSamRange = 50000f, PointDefCount = 1, TargetIsAirDefence = true };
+            d.HeloRisks = new List<HeloRisk>();
+            foreach ((double km, float risk) in risks)
+            {
+                d.HeloRisks.Add(new HeloRisk { Airbase = new XZ(km * 1000, 0), Risk = risk });
+            }
+            return d;
+        }
+
+        [Fact]
+        public void AFarSamThatCannotSeeAHelicopter_DoesNotKeepItAway()
+        {
+            Assert.Equal(Helo, Pick(UnderFarSam((9.4, 0.03f)), JetOption(), HeloOption(9.4)));
+            Assert.Equal(Jet, Pick(UnderFarSam((9.4, 0.45f)), JetOption(), HeloOption(9.4)));
+            Assert.Equal(Jet, Pick(UnderFarSam(), JetOption(), HeloOption(9.4)));
+        }
+
+        [Fact]
+        public void ShipsAndBuildingsUnderAFarSam_StayWithJets()
+        {
+            SortieDemand building = UnderFarSam((9.4, 0f));
+            building.TargetKind = StrikeKind.Fortified;
+            Assert.Equal(Jet, Pick(building, JetOption(), HeloOption(9.4)));
+        }
+
+        [Fact]
+        public void AHelibaseUnderFire_LeavesItToTheNextOne()
+        {
+            SortieOption next = HeloOption(11);
+            next.Airbase = 2;
+            var list = new List<SortieOption> { JetOption(), HeloOption(4), next };
+            Assert.True(SortieChoice.Choose(new[] { UnderFarSam((4, 0.97f), (11, 0.05f)) }, list, 50000f, out _, out int o, out _, out _, out _, out _,
+                out _, maxCombatHeloRange: 30000f, closeCasRange: HeloCasPolicy.DefaultRange));
+            Assert.Equal(2, list[o].Airbase);
+        }
+
+        [Fact]
+        public void TheHelicopterKeepsItsTask_UnderAFarSam()
+        {
+            Capability cap = HeloOption(7).Cap;
+            float threat = 50000f;
+            StrikeKind kind = StrikeKind.Standoff;
+            Assert.False(cap.CanFlyStrike(threat, kind));
+            Assert.True(HeloCasPolicy.StrikeTerms(true, StrikeKind.AntiArmor, ref threat, ref kind));
+            Assert.True(cap.CanFlyStrike(threat, kind));
+
+            threat = 50000f;
+            kind = StrikeKind.Standoff;
+            Assert.False(HeloCasPolicy.StrikeTerms(false, StrikeKind.AntiArmor, ref threat, ref kind));
+            Assert.False(HeloCasPolicy.StrikeTerms(true, StrikeKind.Fortified, ref threat, ref kind));
+            Assert.Equal(50000f, threat);
+            Assert.Equal(StrikeKind.Standoff, kind);
+        }
+
+        [Fact]
+        public void ThePackageTakesTheHelicopterLaunchedForIt()
+        {
+            bool Fill(double km, int launchedFor, bool attackHelo) => PackagePlanner.Fill(
+                new List<SlotNeed> { new SlotNeed(MissionType.Strike, 1, 1) },
+                new List<PlanCandidate>
+                {
+                    new PlanCandidate
+                    {
+                        Id = 1, Pos = new XZ(km * 1000, 0), Speed = 80f, Cap = HeloOption(7).Cap, IsHelo = true, AttackHelo = attackHelo,
+                        SpawnRequestId = launchedFor, SpawnRole = launchedFor != 0 ? MissionType.Strike : MissionType.None,
+                    },
+                },
+                new XZ(0, 0), 50000f, 50000f, new List<SlotPick>(), new List<SlotNeed>(), strikeKind: StrikeKind.Standoff, requestId: 65,
+                maxCombatHeloRange: 30000f, targetKind: StrikeKind.AntiArmor, closeCasRange: HeloCasPolicy.DefaultRange);
+
+            Assert.True(Fill(9, 0, true));
+            Assert.True(Fill(17, 65, true));
+            Assert.False(Fill(17, 0, true));
+            Assert.False(Fill(9, 65, false));
+        }
+
+        private static int RequestOf(List<SortieDemand> work, bool heloFlying = false, params SortieOption[] options)
+        {
+            var list = new List<SortieOption>(options);
+            var first = new List<SortieDemand>();
+            if (heloFlying || !HeloCasPolicy.HeloFirst(work, list, HeloCasPolicy.DefaultRange, first))
+            {
+                first = work;
+            }
+            return SortieChoice.Choose(first, list, 50000f, out int d, out _, out _, out _, out _, out _, out _,
+                maxCombatHeloRange: 30000f, closeCasRange: HeloCasPolicy.DefaultRange) ? first[d].RequestId : -1;
+        }
+
+        [Fact]
+        public void ACloseTarget_GoesBeforeInterceptsButNotBeforeAwacsOrMissileDefence()
+        {
+            SortieDemand cas = UnderFarSam((9.4, 0.03f));
+            cas.RequestId = 65;
+            var intercept = new SortieDemand { RequestId = 10, Role = MissionType.Intercept, Count = 1, Priority = 200f };
+            var tbm = new SortieDemand { RequestId = 11, Role = MissionType.Intercept, Count = 1, Priority = 220f, MissileDefence = true };
+            var awacs = new SortieDemand { RequestId = 12, Role = MissionType.Awacs, Count = 1, Priority = 150f };
+            SortieOption jet = JetOption();
+            jet.Cap.MedAaStores = 2;
+            jet.Cap.AaRange = 30000f;
+
+            Assert.Equal(65, RequestOf(new List<SortieDemand> { intercept, cas }, false, jet, HeloOption(9.4)));
+            Assert.Equal(11, RequestOf(new List<SortieDemand> { tbm, cas }, false, jet, HeloOption(9.4)));
+
+            var first = new List<SortieDemand>();
+            Assert.True(HeloCasPolicy.HeloFirst(new[] { intercept, awacs, cas }, new[] { jet, HeloOption(9.4) }, HeloCasPolicy.DefaultRange, first));
+            Assert.Equal(new[] { 12, 65 }, first.ConvertAll(d => d.RequestId));
+
+            // No jet jumps the queue: without a helicopter the order stays.
+            Assert.Equal(10, RequestOf(new List<SortieDemand> { intercept, cas }, false, jet));
+            Assert.Equal(10, RequestOf(new List<SortieDemand> { intercept, cas }, true, jet, HeloOption(9.4)));
+            Assert.False(HeloCasPolicy.HeloFirst(new[] { intercept, UnderFarSam((9.4, 0.6f)) }, new[] { jet, HeloOption(9.4) }, HeloCasPolicy.DefaultRange, first));
+        }
+
         [Fact]
         public void TheTraceNamesWhyTheOtherTypeStayed()
         {

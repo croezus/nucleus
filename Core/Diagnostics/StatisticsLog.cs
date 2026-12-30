@@ -22,7 +22,7 @@ namespace Nucleus.Core.Diagnostics
     internal static class StatisticsLog
     {
         /// <summary>Raise it when a column changes meaning; new columns at the end need no new number.</summary>
-        private const int Format = 1;
+        private const int Format = 2; // 2: target_gone no longer holds lost locks; lost_lock, not_flown (ST4)
         private const float AirborneMeters = 5f;
 
         private sealed class Flight
@@ -235,9 +235,11 @@ namespace Nucleus.Core.Diagnostics
             }
             uint id = missile.persistentID.Id;
             InFlight.Remove(id);
-            bool known = UnitRegistry.TryGetUnit(missile.targetID, out Unit target) && target != null;
+            // Vanilla clears targetID when a seeker loses its target, so ask for the unit the missile was fired at (ST4).
+            uint firedAt = _stats.TargetOf(id);
+            bool known = UnitRegistry.TryGetUnit(new PersistentID { Id = firedAt }, out Unit target) && target != null;
             _stats.OnEnd(id, TraceLog.MissionTime, known ? Vector3.Distance(missile.transform.position, target.transform.position) : float.NaN,
-                known && !target.disabled);
+                known && !target.disabled, firedAt != 0 && missile.targetID.Id != firedAt);
         }
 
         public static void OnDamage(Unit victim, PersistentID dealerId, float amount)

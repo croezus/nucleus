@@ -447,6 +447,9 @@ namespace Nucleus.AI.Director
             public string JamState;
             public double NextJamTraceAt;
 
+            public readonly AwacsStandoffState Standoff = new AwacsStandoffState();
+            public string StandoffState;
+
             public AwacsPost(string taskId, string reliefTaskId)
             {
                 TaskIds = new[] { taskId, reliefTaskId };
@@ -564,7 +567,7 @@ namespace Nucleus.AI.Director
                 return;
             }
             XZ orbit = MapBounds.Clamp(SafeAwacsOrbit(s.Hq, post.Station.Orbit, post.Station.Rear), MapInfo.SizeX, MapInfo.SizeZ);
-            orbit = OutOfJamming(s, post, orbit, now);
+            orbit = OutOfJamming(s, post, AwayFromFighters(s, post, orbit, now), now);
             AwacsSlot(s, post, 0, out bool live0, out bool leaving0);
             AwacsSlot(s, post, 1, out bool live1, out bool leaving1);
             // The laser station: a weaker AWACS is relieved by one with a strong laser and holds the station until that one is there.
@@ -600,6 +603,33 @@ namespace Nucleus.AI.Director
                 }
             }
             TraceAwacsWait(s, post, wanted, manned, now);
+        }
+
+        /// <summary>The orbit moved back from known enemy fighters that fly at it (<see cref="AwacsStandoff"/>).</summary>
+        private static XZ AwayFromFighters(DirectorState s, AwacsPost post, XZ orbit, double now)
+        {
+            AwacsStandoffState state = post.Standoff;
+            XZ before = state.Moved ? state.Point : orbit;
+            _stationGrid = RiskConfig.On ? RiskMap.GridOf(s.Hq) : null;
+            _stationBand = RiskBands.General;
+            XZ point = AwacsStandoff.Orbit(orbit, post.Station.Rear, EnemyAir, DirectorConfig.AwacsStandoff.Value, DirectorConfig.AlrAwacs.Value,
+                _stationGrid != null ? StationRisk : NoRisk, MapInfo.SizeX, MapInfo.SizeZ, now, state);
+            _stationGrid = null;
+            string action = state.Moved ? "move" : double.IsNaN(state.Distance) ? null : "stay";
+            if (action != post.StandoffState || (state.Moved && XZ.Distance(before, point) > 1000.0))
+            {
+                var e = TraceEvent.Of(Subsystem.Director, TraceKind.AwacsStandoff);
+                e.Faction = s.Name;
+                e.A = action ?? "back";
+                e.I0 = state.ThreatId;
+                e.I1 = StationNumber(s, post);
+                e.F0 = (float)state.Distance;
+                e.F1 = (float)XZ.Distance(orbit, point);
+                e.F2 = state.ThreatId != 0 && TryTrackedPos(s, state.ThreatId, out XZ threat) ? (float)XZ.Distance(point, threat) : float.NaN;
+                TraceLog.Emit(ref e, post.LastBotId != 0 ? BotRegistry.FindById(post.LastBotId) : null);
+            }
+            post.StandoffState = action;
+            return point;
         }
 
         /// <summary>

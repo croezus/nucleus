@@ -488,6 +488,22 @@ namespace Nucleus.Tests
             Assert.False(AgLaunchRange.ShouldHoldForCloserShot(50000f, 60000f, isArad: false, isOverHorizon: true, isNuclear: false, isAirTarget: false, riskHere: 0f, riskAhead: 0f, alr: 0.42f));
         }
 
+        /// <summary>BL1: ARADs hit from within 25 km and are shot down from beyond 40 km.</summary>
+        [Theory]
+        [InlineData(24000f, 0f, 0.1f, false)]
+        [InlineData(30000f, 0f, 0.1f, true)]
+        [InlineData(50000f, 15000f, 0.1f, true)]
+        [InlineData(30000f, 30000f, 0.1f, false)] // 1.2 x its range: near enough
+        [InlineData(50000f, 30000f, 0.1f, true)]
+        [InlineData(50000f, 50000f, 0.1f, false)] // StratoLance: closing in gains nothing
+        [InlineData(50000f, 15000f, 0.55f, false)] // too dangerous ahead: fires at once
+        public void AradClosesInWhenTheWayIsSafe(float range, float samRange, float riskAhead, bool hold)
+        {
+            float close = AgLaunchRange.AradCloseMeters(25000f, samRange);
+            Assert.Equal(hold, AgLaunchRange.ShouldCloseInWithArad(range, close, 0.05f, riskAhead, 0.42f));
+            Assert.Equal(0f, AgLaunchRange.AradCloseMeters(0f, samRange)); // switched off
+        }
+
         /// <summary>SV5: at guns 4 % of the AGMs hit from beyond 8 km, 40-55 % from closer.</summary>
         [Theory]
         [InlineData(9000f, 10000f, 0.10f, true, true)] // AGM-48 closes in

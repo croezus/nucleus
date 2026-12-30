@@ -186,13 +186,16 @@ namespace Nucleus.AI.Director
 
         /// <summary>
         /// 2. AirbaseCapture: the best enemy or neutral airbase that can be taken from the air. Strength and defence are counted from what the
-        /// faction knows. LogisticsDirector decides by stance whether it is flown.
+        /// faction knows. LogisticsDirector decides by stance whether it is flown; off the offensive an easy one goes before a better one
+        /// that would not be flown (tracker #162).
         /// </summary>
         private static void ProduceCapture(DirectorState s, double now, RiskGrid grid, float maxRisk)
         {
             Airbase best = null;
             XZ bestPos = default;
             float bestScore = float.MinValue;
+            bool bestEasy = false;
+            bool easyFirst = AirbaseSurvey.StanceOf(s.Hq) != LogisticsStance.Offensive;
             foreach (KeyValuePair<string, Airbase> kv in FactionRegistry.airbaseLookup)
             {
                 Airbase ab = kv.Value;
@@ -221,11 +224,17 @@ namespace Nucleus.AI.Director
                 }
                 bool objective = CaptureAirbases.Count > 0 && MinDistTo(pos, CaptureAirbases) <= 2000.0;
                 float score = CaptureMath.TargetScore(objective, risk, maxRisk, (float)distance, airDefence);
-                if (score > bestScore) // false for NaN
+                if (float.IsNaN(score))
+                {
+                    continue;
+                }
+                bool easy = CaptureMath.IsEasy(risk, maxRisk, (float)distance, airDefence);
+                if (easyFirst && easy != bestEasy ? easy : score > bestScore)
                 {
                     best = ab;
                     bestPos = pos;
                     bestScore = score;
+                    bestEasy = easy;
                 }
             }
             if (best == null)
@@ -239,7 +248,7 @@ namespace Nucleus.AI.Director
                 CargoKind.Troops, GroundRole.Other,
                 bestPos, LogisticsPlanner.ComputePriority(LogisticsNeedKind.AirbaseCapture, 1),
                 desiredCount: 1, holdOnDrop: true,
-                anchorKey: LogisticsDirector.CapturePrefix + key, now: now, minStrength: strength);
+                anchorKey: LogisticsDirector.CapturePrefix + key, now: now, minStrength: strength, easyCapture: bestEasy);
         }
 
         private static float CaptureStrengthFor(FactionHQ hq, Airbase ab, XZ pos)

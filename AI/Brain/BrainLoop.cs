@@ -66,13 +66,13 @@ namespace Nucleus.AI.Brain
 
         private static long Clock => System.Diagnostics.Stopwatch.GetTimestamp();
 
-        /// <summary>Whether the brain may fly this bot now (config, not faulted, ticks hooked, combat plane, FBW unlocked).</summary>
+        /// <summary>Whether the brain may fly this bot now (config, not faulted, ticks hooked, combat plane, FBW unlocked, off the launch sled).</summary>
         public static bool Usable(NucleusCombatState s)
         {
             BotState bot = s.Bot;
             return bot != null && BrainConfig.On && !bot.Brain.Disabled && s.Hooked && bot.IsPlane && !bot.IsTransportPlane
                 && (object)bot.Aircraft != null && bot.Aircraft != null && !bot.Aircraft.disabled
-                && !FlightAssistControl.IsControlsLocked(bot.Aircraft);
+                && !FlightAssistControl.IsControlsLocked(bot.Aircraft) && !HydraCompat.OnSled(bot.Aircraft);
         }
 
         public static void OnEnter(NucleusCombatState s)
@@ -440,6 +440,12 @@ namespace Nucleus.AI.Brain
                 {
                     target = lethal;
                     b.TargetKeptSince = float.NaN;
+                    if (!ReferenceEquals(lethal, vt))
+                    {
+                        // Also when the brain already had it: else vanilla offers the other one again every frame (tracker #160).
+                        BrainAccess.RestoreTarget(c.State, c.Aircraft, lethal);
+                        vt = lethal;
+                    }
                 }
             }
             if (!ReferenceEquals(target, b.Target))
@@ -500,18 +506,74 @@ namespace Nucleus.AI.Brain
             };
             HoldVerdict verdict = TargetHold.Decide(in current, in next, c.Now - b.TargetSince);
             bool hold = TargetHold.Holds(verdict);
-            if (!hold || c.Now >= b.NextHoldTraceAt)
-            {
-                b.NextHoldTraceAt = c.Now + 5f;
-                var e = TraceEvent.Of(Subsystem.Brain, TraceKind.BrainAux);
-                e.A = "target_hold";
-                e.B = HoldName(verdict);
-                e.I0 = b.Target.persistentID.Id;
-                e.I1 = offered.persistentID.Id;
-                e.F0 = current.Range;
-                TraceLog.Emit(ref e, c.Bot);
-            }
+            TraceHold(c, ref b.HoldTrace, HoldName(verdict), b.Target.persistentID.Id, offered.persistentID.Id, current.Range);
             return hold;
+        }
+
+        private static void TraceHold(BrainContext c, ref HoldTraceGate gate, string mode, uint target, uint other, float range)
+        {
+            if (!gate.Pass(mode, target, other, c.Now))
+            {
+                return;
+            }
+            var e = TraceEvent.Of(Subsystem.Brain, TraceKind.BrainAux);
+            e.A = "target_hold";
+            e.B = mode;
+            e.I0 = target;
+            e.I1 = other;
+            e.F0 = range;
+            TraceLog.Emit(ref e, c.Bot);
+        }
+
+        /// <summary>How far an enemy without air weapons may be to be shot before a far armed one (<see cref="FinishNear"/>), m.</summary>
+        private static float FinishReach(BrainContext c)
+        {
+            float ir = c.Own.HasIrMissile
+                ? Ranges.Rlaunch(c.Own.IrRange, c.Own.IrRange, c.Skill, true, false, c.Self.Y, MissileLaunch.MapSizeKm)
+                : 0f;
+            return FinishNear.Reach(ir, c.Own.HasGunAmmo ? Ranges.WvrEntry(c.TurnRadius, 0f) : 0f);
+        }
+
+        /// <summary>This armed enemy cannot wait until a near unarmed one is shot.</summary>
+        private static bool ThreatFirst(BrainContext c, in ContactView v) =>
+            FinishNear.ThreatFirst(v.Range, Ranges.WvrEntry(c.TurnRadius, v.HisIr), v.Locked, v.InHisRange, v.HisBest, v.HisIr);
+
+        /// <summary>
+        /// True when the bot shoots the unarmed <paramref name="near"/> before it turns to the armed <paramref name="threat"/>
+        /// (tracker #160). <paramref name="pressing"/>: some armed enemy cannot wait.
+        /// </summary>
+        private static bool FinishesFirst(BrainContext c, in ContactView near, uint threat, bool pressing)
+        {
+            PilotBrain b = c.B;
+            float reach = FinishReach(c);
+            if (near.Range > reach || !AllowedAirTarget(c, near.Unit, near.PosAt(c.Now), near.Range))
+            {
+                return false;
+            }
+            bool finish = !pressing
+                && b.Finish.Allows(near.Id, near.Range, reach, MissileLaunch.InFlightAt(c, near.Unit.persistentID) > 0, c.Now);
+            TraceHold(c, ref b.FinishTrace, finish ? "finish_near" : "threat_first", near.Id, threat, near.Range);
+            return finish;
+        }
+
+        /// <summary>The closest enemy aircraft without air weapons that is still a target, -1 = none.</summary>
+        private static int NearestUnarmed(BrainContext c)
+        {
+            PilotBrain b = c.B;
+            int best = -1;
+            for (int i = 0; i < b.ContactCount; i++)
+            {
+                ref ContactView v = ref b.Contacts[i];
+                if (v.Fighter || v.Unit == null || v.Unit.disabled || BdaGuard.OutFor(v.Unit) || WvrMode.Banned(c, v.Id))
+                {
+                    continue;
+                }
+                if (best < 0 || v.Range < b.Contacts[best].Range)
+                {
+                    best = i;
+                }
+            }
+            return best;
         }
 
         private static string HoldName(HoldVerdict v)
@@ -586,6 +648,8 @@ namespace Nucleus.AI.Brain
             }
             Unit best = null;
             float bestThreat = 0f;
+            Unit pressing = null;
+            float pressingThreat = 0f;
             for (int i = 0; i < b.ContactCount; i++)
             {
                 ContactView cv = b.Contacts[i];
@@ -609,8 +673,18 @@ namespace Nucleus.AI.Brain
                     bestThreat = cv.Threat;
                     best = cv.Unit;
                 }
+                if (cv.Threat > pressingThreat && ThreatFirst(c, in cv))
+                {
+                    pressingThreat = cv.Threat;
+                    pressing = cv.Unit;
+                }
             }
-            return best;
+            if (best != null && curIdx >= 0 && !b.Contacts[curIdx].Fighter
+                && FinishesFirst(c, in b.Contacts[curIdx], (pressing ?? best).persistentID.Id, pressing != null))
+            {
+                return null;
+            }
+            return pressing ?? best;
         }
 
         private static Unit NearestEngageableEnemy(BrainContext c)
@@ -628,6 +702,7 @@ namespace Nucleus.AI.Brain
             // Never prioritize intercepting a missile over an immediate hot/closing enemy fighter inside 18 km or WVR.
             Unit immediateFighter = null;
             float immediateFighterRange = float.MaxValue;
+            bool pressing = false;
             for (int i = 0; i < b.ContactCount; i++)
             {
                 ContactView cv = b.Contacts[i];
@@ -637,14 +712,24 @@ namespace Nucleus.AI.Brain
                 }
                 float wvrR = Ranges.WvrEntry(c.TurnRadius, cv.HisIr);
                 bool hotClose = cv.Range <= wvrR || (cv.Range <= 18000f && (cv.Hot || cv.Locked || cv.Spiked));
-                if (hotClose && cv.Range < immediateFighterRange && AllowedAirTarget(c, cv.Unit, cv.PosAt(c.Now), cv.Range))
+                if (hotClose && AllowedAirTarget(c, cv.Unit, cv.PosAt(c.Now), cv.Range))
                 {
-                    immediateFighterRange = cv.Range;
-                    immediateFighter = cv.Unit;
+                    pressing |= ThreatFirst(c, in cv);
+                    if (cv.Range < immediateFighterRange)
+                    {
+                        immediateFighterRange = cv.Range;
+                        immediateFighter = cv.Unit;
+                    }
                 }
             }
             if (immediateFighter != null)
             {
+                int near = NearestUnarmed(c);
+                if (near >= 0 && b.Contacts[near].Range < immediateFighterRange
+                    && FinishesFirst(c, in b.Contacts[near], immediateFighter.persistentID.Id, pressing))
+                {
+                    return b.Contacts[near].Unit;
+                }
                 return immediateFighter;
             }
             // High-skill CAP / Director-assigned interception of incoming Piledriver TBMs & nuclear cruise missiles.

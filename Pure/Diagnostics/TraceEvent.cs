@@ -244,6 +244,14 @@ namespace Nucleus.Pure.Diagnostics
         HeloTerrain,
         /// <summary>CH1: a strike sortie of the director: whether its target was close support for an attack helicopter, and why none flew.</summary>
         HeloCas,
+        /// <summary>LA4: the end of a plane's landing roll: bounces, legs left, how it ended (<c>RunwayControl.TickRollout</c>).</summary>
+        Rollout,
+        /// <summary>CD9: a transport about to be lost drops its load (<c>CargoRun.StepEmergency</c>).</summary>
+        CargoEmergency,
+        /// <summary>BL4: an AWACS station gives way to a fighter, or comes back (<c>AwacsStandoff</c>).</summary>
+        AwacsStandoff,
+        /// <summary>YW1: sideslip of a swing-wing aircraft while its rudders are folded, every 120 s and when the wings come forward.</summary>
+        YawSlip,
     }
 
     /// <summary>

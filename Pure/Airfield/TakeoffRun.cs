@@ -54,6 +54,23 @@ namespace Nucleus.Pure.Airfield
             { "T/A-30 Compass", 458f },
         };
 
+        /// <summary>
+        /// Run / need of quick takeoffs as flown (traces of 2026-12-26 to 30), the longest of 15 Ifrits, 16 Compasses, 30 Medusas. FS-20: 0.93 of 72,
+        /// no room; FS-12: four cases only.
+        /// </summary>
+        private static readonly Dictionary<string, float> FlownShare = new Dictionary<string, float>(StringComparer.Ordinal)
+        {
+            { "KR-67 Ifrit", 0.76f },
+            { "T/A-30 Compass", 0.73f },
+            { "EW-25 Medusa", 0.51f },
+        };
+
+        /// <summary>What a quick takeoff of this type needs as a part of <see cref="Needed"/>, with the same margin; 1 = not flown often enough.</summary>
+        public static float Flown(string type)
+        {
+            return type != null && FlownShare.TryGetValue(type, out float share) ? share * Margin : 1f;
+        }
+
         /// <summary>Metres of free straight the takeoff needs; NaN = not known, no quick takeoff.</summary>
         /// <param name="runShare"><see cref="PullLaw.RunShare"/>.</param>
         /// <param name="massShare">Mass now / the airframe's maximum.</param>

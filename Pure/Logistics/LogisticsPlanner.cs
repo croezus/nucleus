@@ -288,8 +288,8 @@ namespace Nucleus.Pure.Logistics
         public const float MaxFreeShortcutMeters = 1000f;
         /// <summary>Estimates for a drop out of a descent (tracker #82): the unit slides out for 1.3 s, the parachute opens 1 s later.</summary>
         private const float MaxSteepSink = -25f;
-        private const float ChuteOpenSeconds = 4f;
-        private const float ChuteOpenAltMeters = 120f;
+        public const float ChuteOpenSeconds = 4f;
+        public const float ChuteOpenAltMeters = 120f;
         private const float DetourFactor = 2.5f;
         private const float DetourMarginMeters = 1000f;
         private const float GroundArrivalMeters = 120f;
@@ -518,6 +518,13 @@ namespace Nucleus.Pure.Logistics
             }
             return hotLz || kind == LogisticsNeedKind.AirbaseRepair || kind == LogisticsNeedKind.AirbaseCapture;
         }
+
+        /// <summary>
+        /// True when a transport without a logistics task may bring repair vehicles. Vanilla only asks whether anything is damaged, not how many
+        /// vehicles are there or on their way, so while the logistics director plans the repairs it alone sends them (LR17, tracker #161).
+        /// </summary>
+        public static bool FallbackMayCarryRepair(bool logisticsOn, bool repairNeeds, bool airTransport) =>
+            !(logisticsOn && repairNeeds && airTransport);
 
         /// <summary>
         /// True when a transport helicopter spawned at an airbase serving a local need should unload directly on its spawn pad

@@ -25,6 +25,8 @@ namespace Nucleus.Pure.Net
         Logistics = 1 << 9,
         /// <summary>The logistics layer of the tactical map.</summary>
         LogisticsMap = 1 << 10,
+        /// <summary>The risk map in the altitude band of the selected bot; <see cref="DebugSubPayload.RiskBand"/> without one.</summary>
+        RiskAutoBand = 1 << 11,
     }
 
     /// <summary>What the enemy's shared picture knows of an aircraft now.</summary>

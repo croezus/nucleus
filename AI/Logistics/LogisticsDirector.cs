@@ -105,6 +105,16 @@ namespace Nucleus.AI.Logistics
             public bool Braking;
             public double DoorsAt = -10.0;
             public double FireTriedAt;
+            /// <summary>CD9: why the load goes out before its time, checked at <see cref="EmergencyCheckAt"/>, and what kept it aboard last.</summary>
+            public EmergencyCause Emergency;
+            public double EmergencyCheckAt;
+            public string EmergencyBlock;
+            public float MissileSeconds = float.PositiveInfinity;
+            /// <summary>Units that left that way, and whether the last one can drive to the target.</summary>
+            public int EmergencyUnits;
+            public bool EmergencyDelivers;
+            /// <summary>Since when the crew stays only for the load; 0 = it does not.</summary>
+            public double CrewSince;
             /// <summary>Lets the cargo go from a hover over the target.</summary>
             public bool HoverDrop;
             public double HoverSince;
@@ -142,6 +152,9 @@ namespace Nucleus.AI.Logistics
             /// <summary>Lands on <see cref="Strip"/> with rockets instead of at an airbase (<c>FieldStolState</c>).</summary>
             public bool HasStrip;
             public StolSite Strip;
+            /// <summary>LR16: it cannot leave the runway and unloads where it stands.</summary>
+            public bool Stranded;
+            public double LegsCheckedAt;
             public double TaxiSince;
             public double UnloadSince;
             public int CargoSeen = -1;
@@ -211,6 +224,8 @@ namespace Nucleus.AI.Logistics
             public List<LogisticsNeed> NextNeeds = new List<LogisticsNeed>(16);
             /// <summary>No new capture before this time.</summary>
             public double CaptureRetryAt;
+            /// <summary>What was last traced about each capture request, by anchor key.</summary>
+            public readonly Dictionary<string, string> CaptureTraces = new Dictionary<string, string>(4, StringComparer.Ordinal);
             public readonly List<DirectorNeedEntry> DirectorNeeds = new List<DirectorNeedEntry>(8);
             /// <summary>Weights last traced, by anchor key.</summary>
             public Dictionary<string, string> Weights = new Dictionary<string, string>(16, StringComparer.Ordinal);
@@ -222,7 +237,7 @@ namespace Nucleus.AI.Logistics
             SafeField<FactionHQ, List<(VehicleDepot depot, float distance)>>("depotSorted");
 
         private static readonly Dictionary<FactionHQ, FactionState> States = new Dictionary<FactionHQ, FactionState>();
-        private const double LastUnitOutSeconds = 5.0;
+        internal const double LastUnitOutSeconds = 5.0;
         private static readonly List<HeloTask> ActiveHelos = new List<HeloTask>(8);
         private static readonly List<GroundTask> ActiveGround = new List<GroundTask>(16);
         private static readonly Dictionary<uint, PendingAirdrop> PendingAirdrops = new Dictionary<uint, PendingAirdrop>(16);
@@ -322,6 +337,7 @@ namespace Nucleus.AI.Logistics
             AirbaseSurvey.Reset();
             GroundRearmShuttle.Reset();
             ArtilleryParking.Reset();
+            Airfield.Taxiways.Reset();
             HoldPositionTracker.Reset();
             LogisticsCatalog.Reset();
             OutpostsOf.Clear();
@@ -336,7 +352,8 @@ namespace Nucleus.AI.Logistics
         /// </summary>
         public static void PostDirectorNeed(FactionHQ hq, LogisticsNeedKind kind, CargoKind cargo, GroundRole groundRole,
             XZ pos, float priority, int desiredCount, bool holdOnDrop, string anchorKey,
-            double now, XZ rallyPoint = default, bool hasRallyPoint = false, bool groundOnly = false, float minStrength = 0f)
+            double now, XZ rallyPoint = default, bool hasRallyPoint = false, bool groundOnly = false, float minStrength = 0f,
+            bool easyCapture = false)
         {
             if (!LogisticsConfig.On || (LogisticsConfig.DirectorDeployments != null && !LogisticsConfig.DirectorDeployments.Value)
                 || hq == null || string.IsNullOrEmpty(anchorKey) || desiredCount <= 0)
@@ -362,6 +379,7 @@ namespace Nucleus.AI.Logistics
                     entry.Need.HasRallyPoint = hasRallyPoint;
                     entry.Need.GroundOnly = groundOnly;
                     entry.Need.MinStrength = minStrength;
+                    entry.Need.EasyCapture = easyCapture;
                     entry.ExpiresAt = expires;
                     state.DirectorNeeds[i] = entry;
                     return;
@@ -386,6 +404,7 @@ namespace Nucleus.AI.Logistics
                     HasRallyPoint = hasRallyPoint,
                     GroundOnly = groundOnly,
                     MinStrength = minStrength,
+                    EasyCapture = easyCapture,
                 },
                 ExpiresAt = expires,
             });
@@ -1287,6 +1306,7 @@ namespace Nucleus.AI.Logistics
                 DirectorNeedEntry entry = state.DirectorNeeds[i];
                 if (now > entry.ExpiresAt)
                 {
+                    TraceCapture(hq, state, in entry.Need, "gone");
                     state.DirectorNeeds.RemoveAt(i);
                     continue;
                 }
@@ -1301,10 +1321,25 @@ namespace Nucleus.AI.Logistics
                 {
                     continue;
                 }
-                if (n.Kind == LogisticsNeedKind.AirbaseCapture && (AirbaseSurvey.StanceOf(hq) != LogisticsStance.Offensive
-                    || now < state.CaptureRetryAt || CaptureRunning(hq)))
+                if (n.Kind == LogisticsNeedKind.AirbaseCapture)
                 {
-                    continue; // one operation at a time, and only while the own airbases can do without it
+                    if (FactionRegistry.airbaseLookup.TryGetValue(n.AnchorKey.Substring(CapturePrefix.Length), out Airbase target)
+                        && target != null && target.CurrentHQ == hq)
+                    {
+                        // Taken meanwhile, by a player or by ground troops; the request would live on for up to 45 s.
+                        TraceCapture(hq, state, in n, "gone");
+                        state.DirectorNeeds.RemoveAt(i);
+                        continue;
+                    }
+                    // One operation at a time, and only while the own airbases can do without it.
+                    string hold = CaptureRunning(hq) ? "running"
+                        : now < state.CaptureRetryAt ? "retry"
+                        : !CaptureMath.Allowed(AirbaseSurvey.StanceOf(hq), n.EasyCapture) ? "stance" : null;
+                    TraceCapture(hq, state, in n, hold);
+                    if (hold != null)
+                    {
+                        continue;
+                    }
                 }
                 if (n.Kind == LogisticsNeedKind.BaseGarrison)
                 {
@@ -1370,6 +1405,33 @@ namespace Nucleus.AI.Logistics
         {
             string text = n.Weight.Describe();
             TraceLogistics(hq, "need_weight", n.Kind + " " + (text.Length > 0 ? text : "x1"), n.Id, unitId, n.Position, 0f, n.Priority, 1);
+        }
+
+        /// <summary>
+        /// <c>capture_open</c>: the request may be flown; <c>capture_hold</c>: why not (<c>stance</c>, <c>retry</c>, <c>running</c>, or
+        /// <c>gone</c> = no longer asked for). Only when it changes; <c>count</c> 1 = easy target.
+        /// </summary>
+        private static void TraceCapture(FactionHQ hq, FactionState state, in LogisticsNeed n, string hold)
+        {
+            if (n.Kind != LogisticsNeedKind.AirbaseCapture || n.AnchorKey == null)
+            {
+                return;
+            }
+            string text = n.AnchorKey.Substring(CapturePrefix.Length) + ":" + (hold ?? AirbaseSurvey.StanceOf(hq).ToString())
+                + (n.EasyCapture ? ":easy" : "");
+            if (state.CaptureTraces.TryGetValue(n.AnchorKey, out string before) && string.Equals(before, text, StringComparison.Ordinal))
+            {
+                return;
+            }
+            if (hold == "gone")
+            {
+                state.CaptureTraces.Remove(n.AnchorKey);
+            }
+            else
+            {
+                state.CaptureTraces[n.AnchorKey] = text;
+            }
+            TraceLogistics(hq, hold == null ? "capture_open" : "capture_hold", text, n.Id, 0, n.Position, 0f, n.Priority, n.EasyCapture ? 1 : 0);
         }
 
         private static bool CaptureRunning(FactionHQ hq)
@@ -1581,7 +1643,7 @@ namespace Nucleus.AI.Logistics
                 {
                     continue;
                 }
-                GlobalPosition dest = ResolveDryPoint(n.Position, n.Kind == LogisticsNeedKind.StratolanceRadar ? 60f : 120f);
+                GlobalPosition dest = OffTaxiways(hq, n.Kind, ResolveDryPoint(n.Position, n.Kind == LogisticsNeedKind.StratolanceRadar ? 60f : 120f));
                 RoadReach.SetTarget(dest);
                 XZ destXz = new XZ(dest.x, dest.z);
                 int idx = LogisticsPlanner.PickGroundCandidate(in n, CandidateScratch, tuning.MaxGroundDriveMeters, out float road,
@@ -2205,7 +2267,7 @@ namespace Nucleus.AI.Logistics
 
                 GlobalPosition targetPos = need.OverWater
                     ? new GlobalPosition((float)need.Position.X, 0f, (float)need.Position.Z)
-                    : ResolveDryPoint(need.Position, need.Kind == LogisticsNeedKind.StratolanceRadar ? 90f : 220f);
+                    : OffTaxiways(hq, need.Kind, ResolveDryPoint(need.Position, need.Kind == LogisticsNeedKind.StratolanceRadar ? 90f : 220f));
                 GlobalPosition rallyPos = need.HasRallyPoint
                     ? new GlobalPosition((float)need.RallyPoint.X, 0f, (float)need.RallyPoint.Z)
                     : default;
@@ -2684,6 +2746,12 @@ namespace Nucleus.AI.Logistics
             {
                 RunwayControl.RestartResupplyGuard(aircraft);
                 task.TaxiSince = task.TaxiSince > 0.0 ? task.TaxiSince : now;
+                if (!task.Stranded && now - task.LegsCheckedAt >= 1.0)
+                {
+                    task.LegsCheckedAt = now;
+                    BotState bot = BotRegistry.Get(aircraft);
+                    task.Stranded = bot != null && RunwayControl.LegsOf(aircraft) < bot.LandingLegs;
+                }
             }
 
             int left = 0;
@@ -2718,6 +2786,7 @@ namespace Nucleus.AI.Logistics
                 CargoLeft = left,
                 Started = task.UnloadSince > 0.0,
                 HasLanded = hasLanded,
+                Stranded = task.Stranded,
                 TaxiEnds = taxiEnds,
                 Speed = aircraft.speed,
                 RunwayClearance = RunwayClearance(airbase, aircraft.transform.position),
@@ -2753,6 +2822,23 @@ namespace Nucleus.AI.Logistics
                     aircraft.persistentID.Id, new XZ(pos.x, pos.z), (float)(now - task.UnloadSince), 0f, task.DroppedCount);
             }
             return action;
+        }
+
+        /// <summary>LR16: marks a plane that has stopped on its landing roll at the airbase its cargo is for; false = nothing to unload here.</summary>
+        public static bool TryStrand(Aircraft aircraft)
+        {
+            HeloTask task = LogisticsConfig.On ? TaskOf(aircraft) : null;
+            if (task == null || !task.Land || task.Delivered || !TryGetLandingBase(task, out Airbase airbase))
+            {
+                return false;
+            }
+            GlobalPosition pos = aircraft.GlobalPosition();
+            if (XZ.Distance(new XZ(pos.x, pos.z), AirbasePos(airbase)) > MaxAirfieldMeters)
+            {
+                return false;
+            }
+            task.Stranded = true;
+            return true;
         }
 
         private const float MaxAirfieldMeters = 4000f;
@@ -2855,7 +2941,32 @@ namespace Nucleus.AI.Logistics
         /// Spot of the next vehicle of a delivery: next to each other around the target, a launcher that came without its radar next to
         /// the one that stands at the airbase, and air defence that works alone on the perimeter of the own airbase it was brought to.
         /// </summary>
-        private static GlobalPosition NextSlot(HeloTask task, UnitDefinition def)
+        private static GlobalPosition NextSlot(HeloTask task, UnitDefinition def) => OffTaxiways(task.Hq, task.Kind, SlotOf(task, def));
+
+        /// <summary>
+        /// TX11: a vehicle that will stand there for good does not stand on a taxiway: on that of Airbase2 one sent every plane back to its
+        /// hangar for a whole match (tracker #158). Without a clear place nearby the point stays.
+        /// </summary>
+        private static GlobalPosition OffTaxiways(FactionHQ hq, LogisticsNeedKind kind, GlobalPosition p)
+        {
+            switch (kind)
+            {
+                case LogisticsNeedKind.StratolanceRadar:
+                case LogisticsNeedKind.AirbaseAd:
+                case LogisticsNeedKind.HoldAdReplace:
+                case LogisticsNeedKind.ForwardAd:
+                case LogisticsNeedKind.BaseGarrison:
+                case LogisticsNeedKind.AirbaseArtillery:
+                    break;
+                default:
+                    return p;
+            }
+            var from = new XZ(p.x, p.z);
+            return Airfield.Taxiways.TryMoveOff(hq, p.x, p.z, (x, z) => IsFreeGround(hq, new XZ(x, z), from), out float sx, out float sz)
+                ? ResolveDryPoint(new XZ(sx, sz), 0f) : p;
+        }
+
+        private static GlobalPosition SlotOf(HeloTask task, UnitDefinition def)
         {
             if (task.Kind == LogisticsNeedKind.AdOutpost)
             {
@@ -2924,7 +3035,8 @@ namespace Nucleus.AI.Logistics
         private static bool IsFreeGround(FactionHQ hq, XZ p, XZ center)
         {
             return DropGround.IsReachable(CargoRun.GroundOrNull, p, center) && (TerrainMap.Grid == null || TerrainMap.Grid.SampleHeight((float)p.X, (float)p.Z) > 1f)
-                && !IsNearAnyRunway(hq, new GlobalPosition((float)p.X, 0f, (float)p.Z), 40f);
+                && !IsNearAnyRunway(hq, new GlobalPosition((float)p.X, 0f, (float)p.Z), 40f)
+                && Airfield.Taxiways.IsClear(hq, (float)p.X, (float)p.Z);
         }
 
         /// <summary>Binds a freshly spawned transport aircraft (helo or C-75 Mercator) to its pending <see cref="HeloTask"/>.</summary>
@@ -3426,7 +3538,7 @@ namespace Nucleus.AI.Logistics
             task.Kind = need.Kind;
             task.TargetPos = need.OverWater
                 ? new GlobalPosition((float)need.Position.X, 0f, (float)need.Position.Z)
-                : ResolveDryPoint(need.Position, need.Kind == LogisticsNeedKind.StratolanceRadar ? 90f : 220f);
+                : OffTaxiways(hq, need.Kind, ResolveDryPoint(need.Position, need.Kind == LogisticsNeedKind.StratolanceRadar ? 90f : 220f));
             task.TouchdownPos = task.TargetPos;
             task.HasTouchdown = false;
             task.NoSite = false;
@@ -3448,6 +3560,7 @@ namespace Nucleus.AI.Logistics
             task.HasStrip = false;
             task.LandAborts = 0;
             task.TaxiSince = 0.0;
+            task.Stranded = false;
             task.MissedPasses = 0;
             task.GoingAround = false;
             need.AssignedHeloId = aircraft.persistentID.Id;
@@ -3620,7 +3733,7 @@ namespace Nucleus.AI.Logistics
             return false;
         }
 
-        private static bool HasDryPath(XZ a, XZ b)
+        internal static bool HasDryPath(XZ a, XZ b)
         {
             if (TerrainMap.Grid == null)
             {

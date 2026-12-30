@@ -114,6 +114,8 @@ namespace Nucleus.Core
         public static ConfigEntry<bool> FlatTurn;
         public static ConfigEntry<bool> PitchGuard;
         public static ConfigEntry<bool> HeloPitchGuard;
+        public static ConfigEntry<bool> YawGuard;
+        public static ConfigEntry<bool> YawGuardRudders;
         public static ConfigEntry<bool> HeloTerrain;
         public static ConfigEntry<bool> SlowClimb;
         public static ConfigEntry<float> FlatTurnMaxSkill;
@@ -154,6 +156,7 @@ namespace Nucleus.Core
         // Guns.
         public static ConfigEntry<bool> Guns;
         public static ConfigEntry<bool> GunDefence;
+        public static ConfigEntry<bool> TurretDefence;
         public static ConfigEntry<float> BurstSeconds;
         public static ConfigEntry<float> GunSigmaScale;
         public static ConfigEntry<float> AimTraceHz;
@@ -219,6 +222,7 @@ namespace Nucleus.Core
         public static ConfigEntry<bool> ParallelLaunch;
         public static ConfigEntry<bool> RequireJamForLongRangeAg;
         public static ConfigEntry<float> JamHoldMaxSeconds;
+        public static ConfigEntry<float> AradCloseRange;
 
         // CAP / fighter TBM & nuclear cruise missile interception.
         public static ConfigEntry<bool> TbmInterceptEnabled;
@@ -388,6 +392,9 @@ namespace Nucleus.Core
             JamHoldMaxSeconds = cfg.Bind(launch, "JamHoldMaxSeconds", 25f,
                 new ConfigDescription("Maximum seconds an aircraft holds ARAD / long-range AGM fire waiting for radar jamming before firing anyway.",
                     new AcceptableValueRange<float>(5f, 60f)));
+            AradCloseRange = cfg.Bind(launch, "AradCloseRange", Pure.Tactics.AgLaunchRange.DefaultAradCloseMeters,
+                new ConfigDescription("Anti-radar missiles are fired from this distance on, m, when the way there is safe: from far out most are shot down. Never closer than 1.2 times the range of the target's own missiles. 0 = fire from as far as possible.",
+                    new AcceptableValueRange<float>(0f, 45000f)));
             PkEstimateCountermeasures = cfg.Bind(launch, "PkEstimateCountermeasures", true,
                 "Allow noisy fog-of-war estimation of target ECM capacitor and flare count when computing ShotPk (off = assumes average CM).");
             PkFogNoise = cfg.Bind(launch, "PkFogNoise", 0.30f,
@@ -465,6 +472,10 @@ namespace Nucleus.Core
                 "Airframes with a G limit of 11 or more (Q-4D Hammerhead), flight assist on: damp the pitch stick near the ground, limit the push to 2.5 G and take the pull away above 18 deg AoA, so the stick cannot swing the aircraft out of control.");
             HeloPitchGuard = cfg.Bind(ctrl, "HeloPitchGuard", true,
                 "Transport helicopters (UH-90 Ibis) flying to a drop zone or landing: keep the nose between about -20 and +25 deg, damp pitch swings, and raise the collective when sinking fast close to the ground.");
+            YawGuard = cfg.Bind(ctrl, "YawGuard", true,
+                "Alkyon AB-4 with its wings swept back (rudders folded, above about Mach 0.88): drop the autopilot's rudder command and only damp the yaw, so the nose does not swing from side to side.");
+            YawGuardRudders = cfg.Bind(ctrl, "YawGuardRudders", true,
+                "The same aircraft in a sideslip over 10 deg: hold the wings about 3 deg forward, which brings the rudders out, until the slip stays small for 10 s. Not at high dynamic pressure, where they could break off.");
             HeloTerrain = cfg.Bind(ctrl, "HeloTerrain", true,
                 "Helicopters use the terrain map: an attack helicopter pops up to the height from which its target is in sight, or flies low to a place that offers one; all of them hide from missiles behind ground they reach in time.");
             SlowClimb = cfg.Bind(ctrl, "SlowClimb", true,
@@ -505,6 +516,7 @@ namespace Nucleus.Core
             const string guns = "Brain.Guns";
             Guns = cfg.Bind(guns, "Enabled", true, "Guns attack (3b.5): snapshot / tracking, closure control, wait for the shot, bursts, aim error.");
             GunDefence = cfg.Bind(guns, "GunDefence", true, "Guns defence: jink out of his gun plane when his nose can reach us before ours reaches him.");
+            TurretDefence = cfg.Bind(guns, "TurretDefence", true, "Gun turrets of enemy aircraft (Chicane): jink and leave their reach under fire (needs GunDefence), and mark them on the risk map like an anti-aircraft gun.");
             BurstSeconds = cfg.Bind(guns, "BurstSeconds", 0.6f, "Length of one gun burst, s.");
             GunSigmaScale = cfg.Bind(guns, "AimErrorScale", 1f, new ConfigDescription("Multiplier on the per-attack aim error sigma.", new AcceptableValueRange<float>(0f, 5f)));
             FineTrack = cfg.Bind(guns, "FineTrack", true, "Inside 3° of the aim point fly the error on the stick (pitch / rudder, small roll) instead of AutoAim's roll-first pursuit.");

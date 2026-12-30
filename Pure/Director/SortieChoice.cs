@@ -22,6 +22,14 @@ namespace Nucleus.Pure.Director
         public bool Contested;
         /// <summary>0.22.0: tactical Strike sub-kind (AntiShip, Fortified, AntiArmor, Standoff).</summary>
         public StrikeKind Kind;
+        /// <summary>CH1: what the target itself is, whatever air defence reaches it (<see cref="Kind"/> turns into Standoff under a long-range SAM).</summary>
+        public StrikeKind TargetKind;
+        /// <summary>CH1: risk of a low helicopter sortie by airbase, from the risk map; null = not looked at.</summary>
+        public List<HeloRisk> HeloRisks;
+        /// <summary>CH1: only an attack helicopter for which the target is close may fly it (<see cref="HeloCasPolicy.HeloFirst"/>).</summary>
+        public bool HeloOnly;
+        /// <summary>A ballistic missile to stop: no other sortie goes before it.</summary>
+        public bool MissileDefence;
         /// <summary>Known target air-defence &amp; cluster profile for loadout survivability and saturation evaluation.</summary>
         public TargetProfile TargetProfile;
         /// <summary>High-altitude stealth stratobombing sortie (internal bays only, undetected airbase, ultra-low RCS).</summary>
@@ -370,13 +378,15 @@ namespace Nucleus.Pure.Director
                         }
                         opt.AirbaseUndetected = true;
                     }
-                    if (opt.CloseCasOnly && HeloCasPolicy.Judge(in sd, XZ.Distance(opt.AirbasePos, sd.Target), closeCasRange) != CloseCas.Close)
+                    bool close = opt.AttackHelo && HeloCasPolicy.Judge(in sd, opt.AirbasePos, closeCasRange) == CloseCas.Close;
+                    if ((opt.CloseCasOnly && !close) || (sd.HeloOnly && !(close && NeedsNoPurchase(in opt, in eco))))
                     {
                         scores[o] = fits[o] = rois[o] = qualities[o] = 0f;
                         continue;
                     }
                     float stealthMax = lt.StealthRcsMax > 0f ? lt.StealthRcsMax : StealthRcsMax;
-                    float score = ScoreOption(in opt, in sd, distanceScale, roles, fuel, lt.KinematicsPreference,
+                    SortieDemand seen = close ? HeloCasPolicy.AsSeenBy(in sd, opt.AirbasePos) : sd;
+                    float score = ScoreOption(in opt, in seen, distanceScale, roles, fuel, lt.KinematicsPreference,
                         maxCombatHeloRange, maxHeloInterceptRange, in eco, preferBetterAirframes, stealthMax,
                         out float f, out AffordabilityBlockReason blockReason, out float roi, out float quality);
                     qualities[o] = score > 0f ? quality : 0f;
@@ -447,6 +457,18 @@ namespace Nucleus.Pure.Director
                     }
                     KeepChosenStores(options, scores);
                     bool closeCas = KeepCloseHelos(options, scores, in sd, closeCasRange, in eco);
+                    if (closeCas)
+                    {
+                        // The nearest airbase may be one the helicopter must not start from (under fire): measure from those left.
+                        minDistByType.Clear();
+                        for (int o = 0; o < n; o++)
+                        {
+                            if (scores[o] > 0f && (!minDistByType.TryGetValue(options[o].Type, out double nearest) || dists[o] < nearest))
+                            {
+                                minDistByType[options[o].Type] = dists[o];
+                            }
+                        }
+                    }
                     // 0.22.4: for each aircraft type, keep only options from the nearest airbase to the target that can spawn it
                     // with a valid loadout, so Top-K diversity varies airframes/loadouts without spawning at a distant airbase.
                     // For stratobombing, keep only the nearest UNDETECTED airbase when one exists.
@@ -534,9 +556,8 @@ namespace Nucleus.Pure.Director
             for (int o = 0; o < scores.Length; o++)
             {
                 SortieOption so = options[o];
-                keep[o] = scores[o] > 0f && so.AttackHelo
-                    && (so.Cost.HullPurchaseCost <= 0.001f || eco.Posture == BudgetPosture.Flush)
-                    && HeloCasPolicy.Judge(in sd, XZ.Distance(so.AirbasePos, sd.Target), range) == CloseCas.Close;
+                keep[o] = scores[o] > 0f && so.AttackHelo && NeedsNoPurchase(in so, in eco)
+                    && HeloCasPolicy.Judge(in sd, so.AirbasePos, range) == CloseCas.Close;
                 found |= keep[o];
             }
             for (int o = 0; found && o < scores.Length; o++)
@@ -548,6 +569,9 @@ namespace Nucleus.Pure.Director
             }
             return found;
         }
+
+        private static bool NeedsNoPurchase(in SortieOption so, in EconomyContext eco)
+            => so.Cost.HullPurchaseCost <= 0.001f || eco.Posture == BudgetPosture.Flush;
 
         /// <summary>
         /// Whether only the best types and their equals may fly <paramref name="sd"/> (UP1). Support roles, laser defence and stratobombing
@@ -937,6 +961,13 @@ namespace Nucleus.Pure.Director
                 score *= BmdLaserPreference;
                 quality *= BmdLaserPreference;
             }
+            if (sd.Role == MissionType.Sead && eco.Enabled && eco.Losses != null)
+            {
+                // Part of the quality too: KeepTopTypes compares only that, and with money to spare it decides alone (BL3).
+                float exchange = eco.Losses.ExchangeFactor(sd.Role, so.TypeName);
+                score *= exchange;
+                quality *= exchange;
+            }
             if (sd.Role == MissionType.Strike && sd.Contested && so.Kinematics.IsSlowAttacker && !so.Kinematics.IsHelo && !so.Kinematics.IsStealthBelow(stealthRcsMax))
             {
                 quality *= 0.55f;
@@ -994,7 +1025,7 @@ namespace Nucleus.Pure.Director
             {
                 RoleTuning t = roles.Value;
                 bool standoffLoadout = so.Cap.StandoffAgStores > 0 && (sd.ThreatRange <= 0f || so.Cap.AgRange >= sd.ThreatRange * 1.1f);
-                k *= AirframeRoles.Suitability(in so.Roles, sd.Role, sd.Contested, in t, sd.Kind, standoffLoadout);
+                k *= AirframeRoles.Suitability(in so.Roles, sd.Role, sd.Contested, in t, sd.Kind, standoffLoadout, so.Cap.VolleyStores > 0);
             }
             if (IsStealthRcs(so.CleanRcs, stealthRcsMax) && !so.Kinematics.IsHelo)
             {

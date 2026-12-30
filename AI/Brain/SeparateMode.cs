@@ -334,7 +334,10 @@ namespace Nucleus.AI.Brain
             bool inCloseDogfight = (b.Mode == BrainMode.Merge || b.Mode == BrainMode.Guns || b.Mode == BrainMode.Wvr)
                 && b.Geo.Valid && b.Geo.Range <= 5000f && b.Geo.HisAta <= 65f;
             // V35: air defence keeps a bot from starting a fight; a bandit within 5 km with his nose on is the nearer danger (before: 2 km).
-            if (BrainConfig.SeparateSamCover.Value && engaged && !inCloseDogfight)
+            // IC2: not one without weapons, such as a transport.
+            int fought = b.Target != null ? b.FindContact(b.Target.persistentID.Id) : -1;
+            bool heldByFight = inCloseDogfight && Pure.Risk.CoverEscape.HeldByCloseFight(b.Geo.Range, b.Geo.HisAta, fought < 0 || b.Contacts[fought].Fighter);
+            if (BrainConfig.SeparateSamCover.Value && engaged && !heldByFight)
             {
                 CoverRisk(c, out float here, out float ahead);
                 float limit = Risk.SamCover.Threshold(c.Bot);

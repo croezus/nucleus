@@ -45,6 +45,7 @@ namespace Nucleus.Net
             public byte LastRiskLayer = 255;
             public uint LastRiskBotId;
             public RiskKnowledge LastRiskKnowledge = (RiskKnowledge)255;
+            public readonly OverlayBandHold BandHold = new OverlayBandHold();
         }
 
         private const float SubTimeoutSeconds = 10f;
@@ -965,7 +966,8 @@ namespace Nucleus.Net
                 return true;
             }
 
-            byte band = (byte)Mathf.Clamp(st.Sub.RiskBand, 0, RiskBands.Count - 1);
+            BotState selBot = st.Sub.SelectedBotId != 0 ? BotRegistry.FindById(st.Sub.SelectedBotId) : null;
+            byte band = (byte)RiskMapOverlay.BandFor(fm, selBot, (st.Sub.Flags & DebugSubFlags.RiskAutoBand) != 0, st.Sub.RiskBand, st.BandHold);
             byte layerByte = (byte)Mathf.Clamp(st.Sub.RiskLayer, 0, 2);
             RiskKnowledge know = RiskConfig.Knowledge.Value;
 
@@ -1005,7 +1007,6 @@ namespace Nucleus.Net
                 return true;
             }
 
-            BotState selBot = st.Sub.SelectedBotId != 0 ? BotRegistry.FindById(st.Sub.SelectedBotId) : null;
             RiskMask mask = selBot != null && selBot.Aircraft != null && ReferenceEquals(selBot.Aircraft.NetworkHQ, fm.Hq)
                 ? RiskRoutes.MaskOf(selBot) : null;
             Picture picture = PictureOf(fm, band, layerByte, mask != null ? st.Sub.SelectedBotId : 0, st.Sub.Flags & RiskHideFlags, mask,

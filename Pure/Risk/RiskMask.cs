@@ -164,11 +164,15 @@ namespace Nucleus.Pure.Risk
         }
 
         /// <summary>
-        /// 0.20.7: evaluates <see cref="RadarSites"/> at cell (cx, cz) with each site's reach scaled by <see cref="RcsFactor"/>
-        /// (preserving <c>LowSectorRange</c> terrain shadows and skipping any suppressed jobs in <see cref="_jobs"/>).
+        /// 0.20.7: evaluates <see cref="RadarSites"/> at cell (cx, cz) for this aircraft's echo, without the suppressed jobs in
+        /// <see cref="_jobs"/>. IC2: a site whose own radar is known (<see cref="StampJob.OwnRadar"/>) counts in full where that radar sees
+        /// the aircraft, else with <see cref="RadarDetection.MaskedRadarResidual"/>: <paramref name="resolved"/>, not to be scaled by
+        /// detection again. The returned part is the sites without a known radar: their missile reach is scaled by <see cref="RcsFactor"/>
+        /// (<c>LowSectorRange</c> terrain shadows kept).
         /// </summary>
-        public float StealthRadarAdLogIn(RiskGrid grid, int cx, int cz, int band)
+        public float StealthRadarAdLogIn(RiskGrid grid, int cx, int cz, int band, out float resolved)
         {
+            resolved = 0f;
             if (RadarSites == null || RadarSites.Count == 0)
             {
                 return 0f;
@@ -184,7 +188,8 @@ namespace Nucleus.Pure.Risk
                 {
                     continue;
                 }
-                float br = j.BandRange[band] * scale;
+                bool ownRadar = j.OwnRadar.MaxRange > 0f;
+                float br = ownRadar ? j.BandRange[band] : j.BandRange[band] * scale;
                 if (br <= 0f)
                 {
                     continue;
@@ -231,10 +236,25 @@ namespace Nucleus.Pure.Risk
                             continue;
                         }
                     }
-                    sum += ThreatModel.LogSurvival(p);
+                    if (ownRadar)
+                    {
+                        resolved += ThreatModel.LogSurvival(p) * (SeenBy(in j.OwnRadar, x, z, band) ? 1f : RadarDetection.MaskedRadarResidual);
+                    }
+                    else
+                    {
+                        sum += ThreatModel.LogSurvival(p);
+                    }
                 }
             }
             return sum;
+        }
+
+        /// <summary>IC2: does this radar see the aircraft at (x, z) in <paramref name="band"/>: distance, echo, clutter, horizon, terrain.</summary>
+        private bool SeenBy(in SurfaceRadarSite radar, double x, double z, int band)
+        {
+            float agl = BandRefAlt != null ? BandRefAlt[Math.Min(band, BandRefAlt.Length - 1)] : RiskBands.Default.Reference(band);
+            float groundY = Terrain != null ? Terrain.SampleHeight(x, z) : 0f;
+            return RadarDetection.SiteDetection(in radar, x, groundY + agl, z, agl, AircraftRcs, AircraftRadius, Terrain, EarthCurvature) > 0f;
         }
     }
 }

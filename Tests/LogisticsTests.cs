@@ -755,6 +755,15 @@ namespace Nucleus.Tests
         }
 
         [Fact]
+        public void FallbackMayCarryRepair_OnlyWhenNobodyPlansRepairs()
+        {
+            Assert.False(LogisticsPlanner.FallbackMayCarryRepair(logisticsOn: true, repairNeeds: true, airTransport: true)); // tracker #161
+            Assert.True(LogisticsPlanner.FallbackMayCarryRepair(logisticsOn: false, repairNeeds: true, airTransport: true));
+            Assert.True(LogisticsPlanner.FallbackMayCarryRepair(logisticsOn: true, repairNeeds: false, airTransport: true));
+            Assert.True(LogisticsPlanner.FallbackMayCarryRepair(logisticsOn: true, repairNeeds: true, airTransport: false));
+        }
+
+        [Fact]
         public void RearmShuttlePolicy_RestsAfterAFailedTrip()
         {
             Assert.False(RearmShuttlePolicy.CanRetry(failedAt: 100.0, now: 105.0));

@@ -131,6 +131,13 @@ namespace Nucleus.Pure.Tactics
         public static bool GlideBombWasted(bool glideBomb, bool isSubmunition, float mass, int gunsAtTarget)
             => gunsAtTarget > 0 && IsLightGlideBomb(glideBomb, isSubmunition, mass);
 
+        /// <summary>
+        /// The gun itself is no target for a light glide bomb (BL2, tracker #171: 1 of 38 hit), neither as the bot's choice nor as one more
+        /// target of its volley. Ships are not meant: their guns are weighed by <see cref="GlideBombWasted"/>.
+        /// </summary>
+        public static bool GlideBombRefused(bool lightGlideBomb, bool targetIsGun, bool targetIsShip)
+            => lightGlideBomb && targetIsGun && !targetIsShip;
+
         public static AgShotPkResult Evaluate(in AgShotPkInput inp)
         {
             if (inp.MaxRange <= 0f || inp.Range <= 0f)

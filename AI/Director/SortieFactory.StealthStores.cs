@@ -30,7 +30,7 @@ namespace Nucleus.AI.Director
         private static readonly RiskMask StoresMask = new RiskMask();
 
         /// <summary>Trace names of <see cref="StealthLoadoutReason"/>.</summary>
-        private static readonly string[] StoresReasons = { "bays_suffice", "no_map", "too_risky", "no_gain", "more_weapons" };
+        private static readonly string[] StoresReasons = { "bays_suffice", "no_map", "too_risky", "no_gain", "more_weapons", "better_carrier" };
 
         /// <summary>For each open demand a stealth type can fly clean: whether it should hang weapons outside as well, and that option if so.</summary>
         private static void AddExternalStores(FactionHQ hq, AircraftDefinition def, Aircraft prefab, WeaponManager wm, Airbase ab,
@@ -56,6 +56,7 @@ namespace Nucleus.AI.Director
                     Need = StealthLoadoutPolicy.Need(wd.Role, in wd.TargetProfile,
                         wd.Role == MissionType.Strike ? 0 : FactionDirector.EnemyAirNear(hq, wd.Target, DirectorConfig.EscortThreatRadius.Value)),
                     CleanStores = StealthLoadoutPolicy.Stores(in clean.Cap, wd.Role),
+                    BetterCarrier = clean.HasRoles && StealthLoadoutPolicy.HasBetterVolleyCarrier(wd.Role, in clean.Roles),
                 };
                 var choice = new StoresChoice
                 {

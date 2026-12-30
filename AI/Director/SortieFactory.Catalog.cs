@@ -111,18 +111,33 @@ namespace Nucleus.AI.Director
             {
                 return true;
             }
+            return ActiveCombatHelos(hq) < cap;
+        }
+
+        internal static bool IsAttackHelo(AircraftDefinition def) => Classify(def) == AirframeClass.CombatHelo;
+
+        /// <summary>Pure combat helicopters of the faction that fly or are about to appear.</summary>
+        private static int ActiveCombatHelos(FactionHQ hq)
+        {
             int active = 0;
             IReadOnlyList<BotState> bots = BotRegistry.All;
             for (int i = 0; i < bots.Count; i++)
             {
                 BotState b = bots[i];
                 if (b != null && b.IsCombatHelo && !b.DeathReported && b.Aircraft != null
-                    && b.Aircraft.NetworkHQ == hq && Classify(b.Aircraft.definition) == AirframeClass.CombatHelo)
+                    && b.Aircraft.NetworkHQ == hq && IsAttackHelo(b.Aircraft.definition))
                 {
                     active++;
                 }
             }
-            return active < cap;
+            for (int i = 0; i < PendingList.Count; i++)
+            {
+                if (PendingList[i].AttackHelo && PendingList[i].AircraftId == 0 && PendingList[i].Hq == hq)
+                {
+                    active++;
+                }
+            }
+            return active;
         }
 
         private static bool AnyFixedWingCombatantStocked(FactionHQ hq)

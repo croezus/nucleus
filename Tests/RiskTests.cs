@@ -545,6 +545,73 @@ namespace Nucleus.Tests
             Assert.True(irStealth > 0.4f);
         }
 
+        /// <summary>IC2: a T9K41 Boltstrike: missile 15 km, radar 17 km on 1 m2 at half the signal; a clean KR-67 (0.0015 m2) is seen from 6.7 km.</summary>
+        private static RiskGrid Boltstrike(TerrainGrid terrain, out StampJob sam, out RiskMask ifrit, bool radarKnown = true)
+        {
+            var refAlt = new[] { 200f, 200f, 200f, 200f, 200f };
+            var site = new SurfaceRadarSite(1, 0, 12f, 0, 17000f, 4f, 0.5f, 1f);
+            sam = new StampJob
+            {
+                PkMax = 0.65f, FullFraction = 0.35f, FalloffExp = 1.2f, RadarAd = true, Terrain = terrain, BandRefAlt = refAlt,
+                SkipOwnTerrainLos = true, OwnRadar = radarKnown ? site : default,
+            };
+            var det = new StampJob { DetectionOnly = true, RadarSite = site, Terrain = terrain, SiteY = 12f, BandRefAlt = refAlt };
+            for (int b = 0; b < RiskBands.Count; b++)
+            {
+                sam.BandRange[b] = 15000f;
+                det.BandRange[b] = 23800f;
+            }
+            var g = new RiskGrid(500f) { HasSurfaceRadars = true };
+            var s = new RiskStamper();
+            s.Enqueue(sam);
+            s.Enqueue(det);
+            s.RunAll(g);
+            ifrit = new RiskMask
+            {
+                IgnoreAir = true, RcsFactor = ThreatModel.RcsRangeFactor(0.0015f), AircraftRcs = 0.0015f, RadarSites = new[] { sam },
+                SurfaceRadars = new[] { site }, BandRefAlt = refAlt, Terrain = terrain,
+            };
+            return g;
+        }
+
+        [Theory]
+        [InlineData(5750f, 0.5f, 0.66f)] // Ifrit #2143, tracker #157: the SAM fired from 5.8 km, the map said 0
+        [InlineData(4250f, 0.6f, 0.66f)]
+        [InlineData(7750f, 0f, 0.07f)] // the radar does not see it
+        [InlineData(20250f, 0f, 0.04f)]
+        public void AStealthAircraftIsInDangerWhereTheSamRadarSeesIt(float x, float min, float max)
+        {
+            RiskGrid g = Boltstrike(null, out _, out RiskMask ifrit);
+            Assert.InRange(g.RiskAt(x, 100, RiskBands.Low, ifrit), min, max);
+            Assert.InRange(g.EngagementAt(x, 100, RiskBands.Low, ifrit), min, max);
+        }
+
+        [Fact]
+        public void AStealthAircraftBehindARidgeOrWithTheSamSuppressedIsSafe()
+        {
+            var h = new ushort[200 * 200];
+            for (int i = 0; i < h.Length; i++)
+            {
+                h[i] = TerrainGrid.EncodeHeight(i % 200 >= 118 && i % 200 <= 122 ? 1500f : 0f); // a ridge at x = 2 km
+            }
+            var ridge = new TerrainGrid("ridge", -10000.0, -10000.0, 100f, 200, 200, h);
+            RiskGrid g = Boltstrike(ridge, out _, out RiskMask hidden);
+            Assert.InRange(g.RiskAt(4250, 100, RiskBands.Low, hidden), 0f, 0.07f);
+            Assert.True(g.RiskAt(-4250, 100, RiskBands.Low, hidden) > 0.6f);
+
+            g = Boltstrike(null, out StampJob sam, out RiskMask sead);
+            sead.Add(sam);
+            Assert.InRange(g.RiskAt(4250, 100, RiskBands.Low, sead), 0f, 0.04f);
+        }
+
+        [Fact]
+        public void WithoutAKnownRadarTheMissileReachStillShrinks()
+        {
+            RiskGrid g = Boltstrike(null, out _, out RiskMask ifrit, radarKnown: false);
+            Assert.InRange(g.RiskAt(4250, 100, RiskBands.Low, ifrit), 0f, 0.04f);
+            Assert.True(g.RiskAt(1250, 100, RiskBands.Low, ifrit) > 0.2f);
+        }
+
         [Fact]
         public void IrRiskScale_ScalesIrSamByIrIntensityAndFlares()
         {

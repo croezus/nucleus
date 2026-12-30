@@ -16,6 +16,8 @@ namespace Nucleus.Pure.Director
         NoGain,
         /// <summary>External stores: more weapons are worth the risk.</summary>
         MoreWeapons,
+        /// <summary>A heavy bomber, and another type carries the big volleys (SV7): this one flies clean.</summary>
+        BetterCarrier,
     }
 
     /// <summary>The clean and the full variant of one stealth jet for one task.</summary>
@@ -27,6 +29,8 @@ namespace Nucleus.Pure.Director
         public int CleanStores;
         public int FullStores;
         public bool HasMap;
+        /// <summary><see cref="StealthLoadoutPolicy.HasBetterVolleyCarrier"/>.</summary>
+        public bool BetterCarrier;
         /// <summary>Highest kill probability on the way and at the launch point, with the radar cross-section of each variant.</summary>
         public float CleanRisk;
         public float FullRisk;
@@ -73,6 +77,16 @@ namespace Nucleus.Pure.Director
                 + RoundsPerPointDefence * (target.PointDefCount + target.LaserAdCount);
         }
 
+        /// <summary>Share of the missiles of the best carrier below which a heavy bomber leaves the big volleys to that type.</summary>
+        public const float VolleyCarrierFrom = 0.75f;
+
+        /// <summary>
+        /// A heavy bomber on a strike, while another type carries many more long-range missiles (SV7, tracker #170): hanging missiles outside
+        /// gives up its stealth for a load that type beats anyway. Also true while none of that type is available.
+        /// </summary>
+        public static bool HasBetterVolleyCarrier(MissionType role, in RoleWeights w) =>
+            role == MissionType.Strike && w.StrategicBomber >= AirframeRoles.BomberFull && w.Volley > 0f && w.Volley < VolleyCarrierFrom;
+
         public static StealthLoadoutVerdict Decide(in StealthLoadoutCase c)
         {
             var v = new StealthLoadoutVerdict
@@ -83,6 +97,10 @@ namespace Nucleus.Pure.Director
             if (c.CleanStores >= c.Need || c.FullStores <= c.CleanStores)
             {
                 v.Reason = StealthLoadoutReason.BaysSuffice;
+            }
+            else if (c.BetterCarrier)
+            {
+                v.Reason = StealthLoadoutReason.BetterCarrier;
             }
             else if (!c.HasMap)
             {

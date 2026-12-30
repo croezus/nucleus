@@ -149,6 +149,16 @@ namespace Nucleus.Tests
             Assert.True(AgShotPk.Evaluate(in pab).SurviveAd > AgShotPk.Evaluate(in agm).SurviveAd);
         }
 
+        [Theory]
+        [InlineData(true, true, false, true)]
+        [InlineData(true, false, false, false)] // a target the guns only cover: a last choice, not refused
+        [InlineData(false, true, false, false)] // PAB-250LR
+        [InlineData(true, true, true, false)] // a ship with guns
+        public void GunsAreNoTargetForLightGlideBombs(bool light, bool gun, bool ship, bool refused)
+        {
+            Assert.Equal(refused, AgShotPk.GlideBombRefused(light, gun, ship));
+        }
+
         [Fact]
         public void OnlyLightGlideBombsAtGunsAreWasted()
         {

@@ -274,7 +274,7 @@ namespace Nucleus.AI.Director
                     continue;
                 }
                 Assignment a = m.A;
-                a.LaunchPoint = MapBounds.Clamp(sp.LaunchPoint, MapInfo.SizeX, MapInfo.SizeZ);
+                a.LaunchPoint = sp.LaunchPoint;
                 a.HasLaunchPoint = true;
                 a.FireTargetId = sp.FireTargetId;
                 a.SalvoId = pkg.SalvoId;
@@ -289,7 +289,7 @@ namespace Nucleus.AI.Director
                 else
                 {
                     a.Phase = AssignmentPhase.Hold;
-                    a.Anchor = MapBounds.Clamp(sp.HoldPoint, MapInfo.SizeX, MapInfo.SizeZ);
+                    a.Anchor = sp.HoldPoint;
                     a.LaunchAt = pkg.SalvoFiredBots.Contains(sp.BotId) ? double.NaN : sp.LaunchAt;
                 }
             }
@@ -452,7 +452,8 @@ namespace Nucleus.AI.Director
                 tgtMobile, tgtHardened, tgtIsAd,
                 now, minPk, riskSampler, into,
                 useReadyNowTiming: useReadyNowTiming,
-                readyMarginSeconds: StrikeSalvoPlanner.DefaultPushLeadSeconds);
+                readyMarginSeconds: StrikeSalvoPlanner.DefaultPushLeadSeconds,
+                mapSizeX: MapInfo.SizeX, mapSizeZ: MapInfo.SizeZ);
         }
 
         private static bool TryBuildShooterInput(BotState bot, Member m, double now, out SalvoShooterInput inp)

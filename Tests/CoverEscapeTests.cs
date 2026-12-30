@@ -49,6 +49,16 @@ namespace Nucleus.Tests
         }
 
         [Theory]
+        [InlineData(3185f, 44f, false, false)] // IC2: Ifrit #2143 behind an unarmed Mercator, 1.2 s before the SAM fired
+        [InlineData(3185f, 44f, true, true)] // V35: an armed one with his nose on us
+        [InlineData(3185f, 90f, true, false)]
+        [InlineData(5100f, 10f, true, false)]
+        public void OnlyAnArmedBanditHoldsUsInTheCover(float range, float hisAta, bool armed, bool held)
+        {
+            Assert.Equal(held, CoverEscape.HeldByCloseFight(range, hisAta, armed));
+        }
+
+        [Theory]
         [InlineData(30f, 0.9f, 0.9f, false)] // V35: still inside, whatever the bandit does
         [InlineData(30f, 0.1f, 0.9f, false)] // out, but flying back in
         [InlineData(30f, 0.45f, 0.1f, false)] // at the edge: hysteresis

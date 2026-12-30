@@ -16,7 +16,7 @@ namespace Nucleus.Tests
             var sub = new DebugSubPayload
             {
                 Flags = DebugSubFlags.Director | DebugSubFlags.RiskMap | DebugSubFlags.BotDetail
-                    | DebugSubFlags.RiskHideAircraft | DebugSubFlags.RiskHideHazards,
+                    | DebugSubFlags.RiskHideAircraft | DebugSubFlags.RiskHideHazards | DebugSubFlags.RiskAutoBand,
                 Faction = "Boscali",
                 MapFaction = "Primeva",
                 SelectedBotId = 42,

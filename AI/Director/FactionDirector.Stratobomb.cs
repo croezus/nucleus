@@ -37,7 +37,7 @@ namespace Nucleus.AI.Director
             MissionType leadRole = r.Type == MissionType.Sead ? MissionType.Sead : MissionType.Strike;
             if (packages)
             {
-                // Rendezvous short of the target (the threat's reach × factor, at least the minimum), push = slowest arrival + margin.
+                // Rendezvous short of the target (where the risk map is cold, at most the threat's reach × factor), push = slowest arrival + margin.
                 double sx = 0, sz = 0;
                 int n = 0;
                 XZ leadPos = r.TargetPos;
@@ -79,9 +79,11 @@ namespace Nucleus.AI.Director
                 var from = n > 0 ? new XZ(sx / n, sz / n) : r.TargetPos;
                 pkg.Standoff = Mathf.Max(DirectorConfig.RendezvousMin.Value,
                     DirectorConfig.RendezvousStandoffFactor.Value * Mathf.Max(r.ThreatRange, pkg.RingRadius));
-                pkg.Rendezvous = PushTiming.Rendezvous(from, r.TargetPos, pkg.Standoff);
+                // Whether there is a rendezvous at all depends on the threat's reach; where it is, on the risk.
                 pkg.HasRendezvous = XZ.Distance(from, r.TargetPos) > pkg.Standoff
                     || (hasEscort && maxLeadEscortSep > formUpRadius);
+                pkg.Standoff = HoldDistance(s, from, r.TargetPos, pkg.RingRadius, pkg.Standoff, leadRole);
+                pkg.Rendezvous = PushTiming.Rendezvous(from, r.TargetPos, pkg.Standoff);
                 if (!pkg.HasRendezvous && pkg.Covered && !PackagePlanner.Has(Picks, MissionType.Sead) && !PackagePlanner.Has(Picks, MissionType.Soj)
                     && MayOrder(s, r) && CanOrderSuppressor(s, r))
                 {
@@ -139,7 +141,7 @@ namespace Nucleus.AI.Director
             e.F1 = (float)(pkg.PushTime - now);
             e.F2 = pkg.HasRendezvous ? (float)pkg.Rendezvous.X : float.NaN;
             e.F3 = pkg.HasRendezvous ? (float)pkg.Rendezvous.Z : float.NaN;
-            e.F4 = pkg.Standoff;
+            e.F4 = pkg.HasRendezvous ? (float)XZ.Distance(pkg.Rendezvous, r.TargetPos) : pkg.Standoff;
             e.F5 = MaxEta();
             e.F6 = r.WaitCycles;
             e.F7 = pkg.Mask.Count;
@@ -148,6 +150,53 @@ namespace Nucleus.AI.Director
                 "Planned Pkg #" + pkg.Id + " (" + pkg.Roles + ")",
                 "Req #" + r.Id + " " + MissionTypes.Name(r.Type)
                 + (pkg.PushTime > now ? ", push in " + F((float)(pkg.PushTime - now), "0") + "s" : ", immediate push"));
+        }
+
+        private static RiskGrid _holdGrid;
+        private static readonly bool[] HoldBands = new bool[RiskBands.Count];
+        private static readonly Func<XZ, float> HoldRisk = p =>
+        {
+            float worst = 0f;
+            for (int b = 0; b < HoldBands.Length; b++)
+            {
+                if (HoldBands[b])
+                {
+                    worst = Math.Max(worst, _holdGrid.RiskAt(p.X, p.Z, b, AdOnly));
+                }
+            }
+            return worst;
+        };
+
+        /// <summary>
+        /// PK6: how far from the target the picked <paramref name="leadRole"/> aircraft wait: the nearest cold place in the altitude bands
+        /// they fly in, <paramref name="reach"/> when there is none or no risk map.
+        /// </summary>
+        private static float HoldDistance(DirectorState s, XZ from, XZ target, float ringRadius, float reach, MissionType leadRole)
+        {
+            RiskGrid grid = RiskConfig.On ? RiskMap.GridOf(s.Hq) : null;
+            if (grid == null)
+            {
+                return reach;
+            }
+            Array.Clear(HoldBands, 0, HoldBands.Length);
+            bool any = false;
+            for (int i = 0; i < Picks.Count; i++)
+            {
+                if (Picks[i].Role == leadRole && CandidateBots.TryGetValue(Picks[i].Id, out BotState bot) && bot.Aircraft != null)
+                {
+                    HoldBands[RiskRoutes.BandOf(bot, bot.Aircraft)] = true;
+                    any = true;
+                }
+            }
+            if (!any)
+            {
+                return reach;
+            }
+            _holdGrid = grid;
+            float min = Mathf.Max(DirectorConfig.RendezvousMin.Value, ringRadius + SojOrbitRadius);
+            float distance = PushTiming.SafeStandoff(from, target, min, reach, SojOrbitRadius, DirectorConfig.RendezvousMaxRisk.Value, HoldRisk);
+            _holdGrid = null;
+            return distance;
         }
 
         /// <summary>

@@ -5,6 +5,7 @@ using Nucleus.Core;
 using Nucleus.Core.Diagnostics;
 using Nucleus.Pure.Brain;
 using Nucleus.Pure.Diagnostics;
+using Nucleus.Pure.Logistics;
 using UnityEngine;
 
 namespace Nucleus.AI.Brain
@@ -94,6 +95,20 @@ namespace Nucleus.AI.Brain
                 any = true;
             }
             return any;
+        }
+
+        /// <summary>CD9: too badly hit to deliver anything, see <see cref="EmergencyDrop.Severe"/>.</summary>
+        public static bool Severe(BotState bot, float now)
+        {
+            Aircraft aircraft = bot.Aircraft;
+            bool fire = false;
+            List<FuelTank> tanks = FuelTanksRef != null ? FuelTanksRef(aircraft) : null;
+            for (int i = 0; tanks != null && TankOnFireRef != null && i < tanks.Count && !fire; i++)
+            {
+                fire = tanks[i] != null && TankOnFireRef(tanks[i]);
+            }
+            float detached = aircraft.partDamageTracker != null ? aircraft.partDamageTracker.GetDetachedRatio() : 0f;
+            return EmergencyDrop.Severe(detached, EnginesDead(aircraft), fire, bot.Brain.Eject.OutOfControl(now));
         }
 
         /// <summary>False when it is no jet or turbine. An engine that was torn off (a destroyed component) does not work.</summary>

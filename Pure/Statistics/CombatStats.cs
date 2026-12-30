@@ -111,8 +111,14 @@ namespace Nucleus.Pure.Statistics
             }
         }
 
-        /// <summary>The munition detonated or is gone. Only the first report counts.</summary>
-        public void OnEnd(uint id, double now, float distToTarget, bool targetAlive)
+        /// <summary>The unit an open munition was fired at; 0 = none or unknown.</summary>
+        public uint TargetOf(uint id) => _munitions.TryGetValue(id, out MunitionRow row) ? row.Target.Id : 0;
+
+        /// <summary>
+        /// The munition detonated or is gone. Only the first report counts. Distance and <paramref name="targetAlive"/> are those of the unit it
+        /// was fired at, also when it follows that one no longer (<paramref name="lockLost"/>).
+        /// </summary>
+        public void OnEnd(uint id, double now, float distToTarget, bool targetAlive, bool lockLost = false)
         {
             if (_parents.TryGetValue(id, out uint parent))
             {
@@ -131,6 +137,7 @@ namespace Nucleus.Pure.Statistics
             row.LastEvent = now;
             row.EndDist = distToTarget;
             row.TargetAliveAtEnd = targetAlive;
+            row.LockLost = lockLost;
         }
 
         public void OnShots(in StatsUnit shooter, string weapon, int rounds, double now)
@@ -307,7 +314,7 @@ namespace Nucleus.Pure.Statistics
             row.EndTime = now;
             if (row.Outcome != SortieRow.Killed)
             {
-                row.Outcome = outcome;
+                row.Outcome = outcome == SortieRow.Returned && row.AirSeconds <= 0 ? SortieRow.NotFlown : outcome;
             }
         }
 

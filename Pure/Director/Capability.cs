@@ -19,6 +19,8 @@ namespace Nucleus.Pure.Director
         public bool GroundOrdnance; // bomb, glide bomb, laser-guided
         /// <summary>0.22.0: over-the-horizon cruise / anti-ship / ballistic missile (AShM-300, AGM-99, ALM-C450, Tusko-B, Piledriver).</summary>
         public bool OverHorizon;
+        /// <summary>A conventional missile for a long-range volley (<see cref="Tactics.RocketSalvo.IsVolleyMissile"/>), the Tusko-B included, which the game does not mark as over-horizon.</summary>
+        public bool VolleyMissile;
         /// <summary>A ballistic missile (Piledriver): only a long-range SAM or a strong airborne laser stops it (<see cref="Tactics.AgShotPk"/>).</summary>
         public bool Ballistic;
         /// <summary>0.22.0: glide bomb (GBM-500LR, PAB-250LR, PAB-80LR).</summary>
@@ -95,6 +97,8 @@ namespace Nucleus.Pure.Director
         public float StandoffAgRange;
         /// <summary>0.22.0: over-horizon anti-ship / cruise missiles.</summary>
         public int OverHorizonStores;
+        /// <summary>Missiles for a long-range volley (<see cref="WeaponFacts.VolleyMissile"/>).</summary>
+        public int VolleyStores;
         /// <summary>Speed (m/s) and radar cross-section summed over the over-horizon missiles, and how many of them are ballistic (<see cref="StrikeVolley"/>).</summary>
         public float OverHorizonSpeedSum;
         public float OverHorizonRcsSum;
@@ -287,6 +291,10 @@ namespace Nucleus.Pure.Director
             {
                 AgStores += w.Rounds;
                 AgRange = Math.Max(AgRange, w.MaxRange);
+                if (w.VolleyMissile)
+                {
+                    VolleyStores += w.Rounds;
+                }
                 if (w.OverHorizon)
                 {
                     OverHorizonStores += w.Rounds;

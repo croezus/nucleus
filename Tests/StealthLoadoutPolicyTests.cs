@@ -54,6 +54,33 @@ namespace Nucleus.Tests
             Assert.Equal(StealthLoadoutReason.NoGain, v.Reason);
         }
 
+        /// <summary>SV7 (tracker #170): weights of the trace 20261230_091942; the Alkyon carries half of the missiles of the Darkreach.</summary>
+        [Theory]
+        [InlineData(0.929f, 0.5f, MissionType.Strike, true)]    // Alkyon
+        [InlineData(0.821f, 1f, MissionType.Strike, false)]     // Darkreach
+        [InlineData(0.22f, 0.17f, MissionType.Strike, false)]   // Vortex: a fighter
+        [InlineData(0.315f, 0.17f, MissionType.Strike, false)]  // Ifrit
+        [InlineData(0.929f, 0f, MissionType.Strike, false)]     // unknown
+        [InlineData(0.929f, 0.5f, MissionType.Escort, false)]
+        public void OnlyABomberWithABetterVolleyCarrierStaysClean(float bomber, float volley, MissionType role, bool expected)
+        {
+            var w = new RoleWeights { StrategicBomber = bomber, Volley = volley };
+            Assert.Equal(expected, StealthLoadoutPolicy.HasBetterVolleyCarrier(role, in w));
+        }
+
+        [Fact]
+        public void BetterVolleyCarrier_LeavesThePylonsEmpty()
+        {
+            var c = new StealthLoadoutCase { Need = 42, CleanStores = 8, FullStores = 12, HasMap = true };
+            Assert.True(StealthLoadoutPolicy.Decide(in c).External);
+            c.BetterCarrier = true;
+            StealthLoadoutVerdict v = StealthLoadoutPolicy.Decide(in c);
+            Assert.False(v.External);
+            Assert.Equal(StealthLoadoutReason.BetterCarrier, v.Reason);
+            c.Need = 8;
+            Assert.Equal(StealthLoadoutReason.BaysSuffice, StealthLoadoutPolicy.Decide(in c).Reason);
+        }
+
         [Fact]
         public void Need_CountsPointDefenceHardTargetsAndEnemyAircraft()
         {

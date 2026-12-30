@@ -893,7 +893,7 @@ namespace Nucleus.AI.Director
             {
                 return (cap.InternalBombStores > 0 || cap.GravityBombStores > 0 || cap.GlideBombStores > 0) ? null : "winchester";
             }
-            if (role == MissionType.Strike && r != null && cap.AgStores > 0 && !cap.CanFlyStrike(r.ThreatRange, EffectiveStrikeKind(r), suppressed))
+            if (role == MissionType.Strike && r != null && cap.AgStores > 0 && !CanFlyStrike(aircraft, in cap, r, suppressed))
             {
                 // 0.22.1: after expending cruise missiles (e.g. Darkreach AShM-300), RTB instead of suiciding with 5 km bombs into SAMs.
                 return "winchester_standoff";

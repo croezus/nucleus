@@ -41,6 +41,10 @@ namespace Nucleus.Patches
                 if (___aircraft != null && !___aircraft.disabled)
                 {
                     LogisticsDirector.HeloTask task = LogisticsConfig.On ? LogisticsDirector.TaskOf(___aircraft) : null;
+                    if (task != null && ___pilot != null)
+                    {
+                        CargoRun.StepEmergency(BotRegistry.Get(___aircraft), ___aircraft, ___pilot, task, Time.timeSinceLevelLoad); // CD9
+                    }
                     if (task != null && task.RunActive && ___pilot != null)
                     {
                         CargoRun.Step(___aircraft, ___pilot, task, Time.timeSinceLevelLoad);
@@ -129,6 +133,10 @@ namespace Nucleus.Patches
                     }
                 }
 
+                if (CargoRun.EndEmergency(___aircraft, ___pilot, task, remainingCargo, now))
+                {
+                    return false;
+                }
                 bool timedOut = task.FirstDropAt > 0.0 && now - task.FirstDropAt >= MaxDropWaitSeconds;
                 if (timedOut && remainingCargo > 0 && task.RunActive && !task.OverWater && task.MissedPasses < LogisticsPlanner.MaxAirdropPasses - 1)
                 {

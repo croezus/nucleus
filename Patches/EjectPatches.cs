@@ -2,10 +2,12 @@ using System;
 using HarmonyLib;
 using Nucleus.AI.Brain;
 using Nucleus.AI.Hosting;
+using Nucleus.AI.Logistics;
 using Nucleus.Core;
 using Nucleus.Core.Diagnostics;
 using Nucleus.Pure.Brain;
 using Nucleus.Pure.Diagnostics;
+using Nucleus.Pure.Logistics;
 using UnityEngine;
 
 namespace Nucleus.Patches
@@ -20,8 +22,9 @@ namespace Nucleus.Patches
         private const float VanillaHeight = 40f;
         private const float AnyPartLost = 0.001f;
 
-        /// <summary>True = vanilla's check runs.</summary>
-        public static bool Vanilla(Aircraft a) => a.disabled || a.radarAlt <= VanillaHeight || BotRegistry.Get(a) == null;
+        /// <summary>True = vanilla's check runs. Not for a Hydra that waits on its launch sled: it is no stranded aircraft (HY2).</summary>
+        public static bool Vanilla(Aircraft a)
+            => a.disabled || BotRegistry.Get(a) == null || (a.radarAlt <= VanillaHeight && !HydraCompat.OnSled(a));
 
         /// <summary>
         /// Every FixedUpdate of the combat and the landing state, before anything else flies; the ground is too close for a check every 5 s.
@@ -97,6 +100,56 @@ namespace Nucleus.Patches
             catch (Exception e)
             {
                 PatchGuard.Report("AIPilotLandingState.EjectionCheck.Prefix", e, ___aircraft);
+                return true;
+            }
+        }
+    }
+
+    /// <summary>CD9: vanilla ejects the crew of a damaged transport with its whole load aboard; it stays while units still come out.</summary>
+    internal static class CargoCrew
+    {
+        public static bool Stays(Aircraft a)
+        {
+            if (!LogisticsConfig.On || a == null || a.disabled || a.rb == null || a.partDamageTracker == null
+                || a.partDamageTracker.GetDetachedRatio() <= EmergencyDrop.LostParts)
+            {
+                return false;
+            }
+            LogisticsDirector.HeloTask task = LogisticsDirector.TaskOf(a);
+            BotState bot = task != null ? BotRegistry.Get(a) : null;
+            return bot != null && CargoRun.HoldCrew(bot, a, task, Time.timeSinceLevelLoad);
+        }
+    }
+
+    [HarmonyPatch(typeof(AIPilotTransportState), "EjectionCheck")]
+    internal static class PlaneCargoEjectPatch
+    {
+        private static bool Prefix(Aircraft ___aircraft)
+        {
+            try
+            {
+                return !CargoCrew.Stays(___aircraft);
+            }
+            catch (Exception e)
+            {
+                PatchGuard.Report("AIPilotTransportState.EjectionCheck.Prefix", e, ___aircraft);
+                return true;
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(AIHeloTransportState), "EjectionCheck")]
+    internal static class HeloCargoEjectPatch
+    {
+        private static bool Prefix(Aircraft ___aircraft)
+        {
+            try
+            {
+                return !CargoCrew.Stays(___aircraft);
+            }
+            catch (Exception e)
+            {
+                PatchGuard.Report("AIHeloTransportState.EjectionCheck.Prefix", e, ___aircraft);
                 return true;
             }
         }

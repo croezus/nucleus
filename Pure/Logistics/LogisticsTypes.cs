@@ -130,6 +130,8 @@ namespace Nucleus.Pure.Logistics
         public bool GroundOnly;
         /// <summary>Capture strength that takes the airbase in time.</summary>
         public float MinStrength;
+        /// <summary>The airbase is near, safe and without known air defence (<see cref="CaptureMath.IsEasy"/>).</summary>
+        public bool EasyCapture;
         /// <summary>Weapon range artillery needs to reach a known target from there, m.</summary>
         public float MinRange;
         /// <summary><see cref="Priority"/> before <see cref="Weight"/>.</summary>

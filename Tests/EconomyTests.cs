@@ -726,6 +726,28 @@ namespace Nucleus.Tests
             Assert.Equal(1, s.Flown(MissionType.Intercept));
         }
 
+        [Fact]
+        public void ExchangeFactor_JudgesATypeByWhatItDestroyedAndLost()
+        {
+            var s = new LossStats();
+            for (int i = 0; i < 3; i++)
+            {
+                s.OnRole(MissionType.None, MissionType.Sead, "EW-25");
+                s.OnLost(MissionType.Sead, "EW-25", 150f);
+            }
+            Assert.Equal(1f, s.ExchangeFactor(MissionType.Sead, "EW-25"), 3); // three sorties prove nothing
+            s.OnRole(MissionType.None, MissionType.Sead, "EW-25");
+            s.OnKill(MissionType.Sead, "EW-25", 80f);
+            Assert.Equal(LossStats.MinExchangeFactor, s.ExchangeFactor(MissionType.Sead, "EW-25"), 3); // 180 / 550
+            Assert.Equal(1f, s.ExchangeFactor(MissionType.Strike, "EW-25"), 3);
+            Assert.Equal(1f, s.ExchangeFactor(MissionType.Sead, "FS-12"), 3);
+            Assert.Equal(1f, s.ExchangeFactor(MissionType.Sead, null), 3);
+            s.OnKill(MissionType.Sead, "EW-25", 315f);
+            Assert.Equal(0.9f, s.ExchangeFactor(MissionType.Sead, "EW-25"), 3); // 495 / 550
+            s.OnKill(MissionType.Sead, "EW-25", 900f);
+            Assert.Equal(LossStats.MaxExchangeFactor, s.ExchangeFactor(MissionType.Sead, "EW-25"), 3);
+        }
+
         private static EconomyContext ReturnContext(BudgetPosture posture) => new EconomyContext
         {
             Enabled = true,

@@ -44,5 +44,11 @@ namespace Nucleus.Pure.Airfield
         {
             return !skiJump && longestRun < minRun;
         }
+
+        /// <summary>The type can take off from this ship; without the need for a runway the deck does not matter (HY1).</summary>
+        public static bool CanLeaveDeck(bool needsRunway, float longestRun, bool skiJump, float minRun)
+        {
+            return !needsRunway || !DeckTooShort(longestRun, skiJump, minRun);
+        }
     }
 }

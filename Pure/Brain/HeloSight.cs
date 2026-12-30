@@ -54,8 +54,16 @@ namespace Nucleus.Pure.Brain
         public const float TargetEyeMeters = 10f;
         public const float RaiseMeters = 20f;
         public const float RaiseSeconds = 2f;
-        /// <summary>This close to the chosen place it has arrived, m.</summary>
+        /// <summary>This close to the chosen place it pops up if it can, m.</summary>
         public const float ArriveMeters = 250f;
+        /// <summary>HT3: a pop-up already begun goes on up to here, m; a new one starts only up to <see cref="HeloTactics.PopUpMaxMeters"/>.</summary>
+        public const float HoldMaxMeters = 220f;
+        /// <summary>On the way to a place only a pop-up this low is worth stopping for, m.</summary>
+        public const float SureMeters = 130f;
+        /// <summary>A little more height from where it already is beats sinking and flying off, m.</summary>
+        public const float TopUpMeters = 30f;
+        /// <summary>This close there is nothing left to fly to: another place is looked for, m.</summary>
+        public const float AtPlaceMeters = 100f;
         private const int Bearings = 16;
         private static readonly float[] Distances = { 500f, 1000f, 1500f, 2000f, 3000f };
 
@@ -73,9 +81,11 @@ namespace Nucleus.Pure.Brain
                 st = new HeloSightState { TargetId = q.TargetId, BlindSince = q.Now };
             }
             float here = SightAgl(dem, q.TargetX, q.TargetY, q.TargetZ, q.OwnX, q.OwnZ);
-            if (here <= HeloTactics.PopUpMaxMeters)
+            double toPlace = st.Kind == HeloSightKind.Move ? Flat(st.X - q.OwnX, st.Z - q.OwnZ) : 0.0;
+            if (q.HasLos || here <= ClimbLimit(in q, st.Kind, toPlace))
             {
-                float want = Math.Min(HeloTactics.PopUpMaxMeters, Math.Max(HeloTactics.NoeCruiseMeters, here) + st.Extra);
+                float top = here > HeloTactics.PopUpMaxMeters ? HoldMaxMeters : HeloTactics.PopUpMaxMeters;
+                float want = Math.Min(top, Math.Max(HeloTactics.NoeCruiseMeters, here) + st.Extra);
                 if (q.HasLos || st.Kind != HeloSightKind.Climb || q.RadarAlt < want - 5f)
                 {
                     st.BlindSince = q.Now;
@@ -84,18 +94,13 @@ namespace Nucleus.Pure.Brain
                 {
                     st.BlindSince = q.Now;
                     st.Extra = Math.Min(HeloTactics.PopUpMaxMeters, st.Extra + RaiseMeters);
-                    want = Math.Min(HeloTactics.PopUpMaxMeters, want + RaiseMeters);
+                    want = Math.Min(top, want + RaiseMeters);
                 }
                 st.Kind = HeloSightKind.Climb;
                 st.Agl = want;
                 return;
             }
-            if (q.HasLos)
-            {
-                st.Kind = HeloSightKind.None;
-                return;
-            }
-            if (st.Kind == HeloSightKind.Move && Flat(st.X - q.OwnX, st.Z - q.OwnZ) > ArriveMeters && Serves(dem, in q, st.X, st.Z))
+            if (st.Kind == HeloSightKind.Move && toPlace > AtPlaceMeters && Serves(dem, in q, st.X, st.Z))
             {
                 return;
             }
@@ -123,6 +128,21 @@ namespace Nucleus.Pure.Brain
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Up to which needed height it pops up here. The need changes by tens of metres from one map cell to the next, so what it does
+        /// already counts: one limit for all made it climb and leave in turns (HT3).
+        /// </summary>
+        private static float ClimbLimit(in HeloSightInput q, HeloSightKind kind, double toPlace)
+        {
+            if (kind == HeloSightKind.Climb || (kind == HeloSightKind.Move && toPlace <= ArriveMeters))
+            {
+                return HoldMaxMeters;
+            }
+            return kind == HeloSightKind.Move
+                ? SureMeters
+                : Math.Max(HeloTactics.PopUpMaxMeters, Math.Min(HoldMaxMeters, q.RadarAlt + TopUpMeters));
         }
 
         private static bool Serves(TerrainGrid dem, in HeloSightInput q, double x, double z)

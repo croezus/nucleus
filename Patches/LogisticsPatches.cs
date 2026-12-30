@@ -153,6 +153,10 @@ namespace Nucleus.Patches
                     }
                 }
 
+                if (CargoRun.EndEmergency(___aircraft, ___pilot, task, remainingCargo, now))
+                {
+                    return false;
+                }
                 float absVy = ___aircraft.rb != null ? Math.Abs(___aircraft.rb.linearVelocity.y) : 0f;
                 bool settledOnGround = ___aircraft.radarAlt < 1.5f
                     || (___aircraft.radarAlt < 10f && ___aircraft.speed < 1.5f && absVy < 0.5f);
@@ -301,12 +305,20 @@ namespace Nucleus.Patches
                 bool dropping = task.FirstDropAt > 0.0 && (task.RunActive || task.HoverDrop);
                 bool useAirdrop = dropping || (!task.UnloadHere
                     && (noSiteDrop || LogisticsPlanner.ShouldHeloAirdrop(task.Kind, task.OverWater, hotLz, allChutes, container)));
-                if (useAirdrop && !dropping && !noSiteDrop && task.CaptureKey != null
-                    && (task.MissedPasses > 0 || !CargoRun.PlanDrop(___aircraft, task, ___aircraft.speed)))
+                bool capture = task.CaptureKey != null && !noSiteDrop;
+                if (task.GoingAround)
+                {
+                    Vector3 toTarget = task.TargetPos - ___aircraft.GlobalPosition();
+                    toTarget.y = 0f;
+                    task.GoingAround = useAirdrop && capture && NavalDrop.KeepsGoingAround(toTarget.magnitude,
+                        AirdropRun.RunInMeters(___aircraft.speed, CargoRun.AimIndex(___aircraft, out _)));
+                }
+                if (useAirdrop && !dropping && capture && !task.GoingAround
+                    && (!AirdropRun.CaptureFliesAgain(task.MissedPasses) || !CargoRun.PlanDrop(___aircraft, task, ___aircraft.speed)))
                 {
                     useAirdrop = false; // the load would not come down within the capture radius: it lands beside the airbase (tracker #129)
                 }
-                bool hoverDrop = useAirdrop && (dropping ? task.HoverDrop : (noSiteDrop && container) || task.MissedPasses > 0);
+                bool hoverDrop = useAirdrop && (dropping ? task.HoverDrop : (noSiteDrop && container) || (task.MissedPasses > 0 && !capture));
                 if (useAirdrop)
                 {
                     if (hoverDrop && task.Kind == LogisticsNeedKind.LandSupply)
@@ -314,7 +326,7 @@ namespace Nucleus.Patches
                         LogisticsDirector.TryResolveAirdropTarget(___aircraft, task, out _, out _); // stays over a vehicle that moves
                     }
                     // Beside a cliff or a pit it takes a heading on which every vehicle can drive off; without one it drops from a hover.
-                    hoverDrop = hoverDrop || (!dropping && !CargoRun.PlanDrop(___aircraft, task, ___aircraft.speed));
+                    hoverDrop = hoverDrop || (!dropping && !task.GoingAround && !CargoRun.PlanDrop(___aircraft, task, ___aircraft.speed));
                     task.HoverDrop = hoverDrop;
                     horiz = CargoRun.AimPoint(task) - ___aircraft.GlobalPosition();
                     horiz.y = 0f;
@@ -342,13 +354,21 @@ namespace Nucleus.Patches
                     ___stateDisplayName = task.DisplayName + " (Evading)";
                     SetOwnCourse(hBot, destDist > RunInMeters);
                     ReleaseHover(___aircraft, "evade", destDist);
-                    task.RunActive = task.HoverDrop = false;
+                    task.RunActive = task.HoverDrop = task.GoingAround = false;
                     return false;
                 }
                 if (task.FirstDropAt <= 0.0 && !settledOnGround && AvoidHotZone(hBot, ___aircraft, ___pilot, task, rawGoal, destDist, ref ___destination,
                     ref ___targetAlt, ref ___targetDist, ref ___stateDisplayName))
                 {
-                    task.RunActive = task.HoverDrop = false;
+                    task.RunActive = task.HoverDrop = task.GoingAround = false;
+                    return false;
+                }
+                if (task.GoingAround)
+                {
+                    ___destination = ___aircraft.GlobalPosition() + task.GoAroundDir * 5000f;
+                    ___targetAlt = AirdropAlt;
+                    ___stateDisplayName = task.DisplayName + " (Going Around)";
+                    ReleaseHover(___aircraft, "airdrop", destDist);
                     return false;
                 }
                 bool liningUp = useAirdrop && !hoverDrop && CargoRun.LineUp(___aircraft, task, runIn, out rawGoal, out _);
@@ -383,8 +403,10 @@ namespace Nucleus.Patches
                         ___destination = CargoRun.FlyThrough(___aircraft, task, CargoRun.AimPoint(task));
                         if (task.RunMissed)
                         {
-                            // The next check turns it round for a drop from the hover.
+                            // The next check turns it round for a drop from the hover; a capture flies another pass first (tracker #155).
                             CargoRun.EndMissedRun(task);
+                            task.GoingAround = capture && AirdropRun.CaptureFliesAgain(task.MissedPasses);
+                            task.GoAroundDir = task.RunDir;
                             LogisticsDirector.TraceMissedPass(___aircraft, task, destDist);
                         }
                     }
@@ -1122,6 +1144,7 @@ namespace Nucleus.Patches
                 LogisticsDirector.HeloTask task = LogisticsConfig.On ? LogisticsDirector.TaskOf(___aircraft) : null;
                 if (task != null && ___pilot != null && ___pilot.currentState == __instance)
                 {
+                    CargoRun.StepEmergency(bot, ___aircraft, ___pilot, task, now); // CD9
                     CargoRun.Step(___aircraft, ___pilot, task, now);
                 }
                 if (task == null || ___pilot == null || task.Delivered || task.UnloadHere || task.FirstDropAt > 0.0

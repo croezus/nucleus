@@ -125,7 +125,8 @@ namespace Nucleus.AI.Director
                         DirectorConfig.Fuel.Value == FuelMode.Planned ? DirectorConfig.FuelTuning : (FuelTuning?)null,
                         Contested(r), EffectiveStrikeKind(r), r.Id,
                         DirectorConfig.MaxCombatHeloRangeMeters.Value, DirectorConfig.MaxHeloInterceptRangeMeters.Value,
-                        operationId: r.OperationId, shortMissilesRtb: Brain.FightWorthGate.ShortMissilesRtb);
+                        operationId: r.OperationId, shortMissilesRtb: Brain.FightWorthGate.ShortMissilesRtb,
+                        targetKind: TargetKindOf(r), closeCasRange: SortieFactory.CloseCasRange);
                     for (int p = 0; p < Picks.Count; p++)
                     {
                         int c = CandidateIndex(Picks[p].Id);

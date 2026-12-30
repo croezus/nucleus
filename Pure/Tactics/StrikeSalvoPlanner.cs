@@ -127,8 +127,8 @@ namespace Nucleus.Pure.Tactics
     }
 
     /// <summary>
-    /// Pure planner for coordinated pair salvos (SEAD / Strike): picks standoff launch points under ALR on the farthest
-    /// ring where combined-salvo Pk passes the threshold, assigns ARADs to corridor radar SAMs (arriving 4 s earlier),
+    /// Pure planner for coordinated pair salvos (SEAD / Strike): picks standoff launch points under ALR, inside the map, on the
+    /// farthest ring not beyond the shooter itself where combined-salvo Pk passes the threshold, assigns ARADs to corridor radar SAMs (arriving 4 s earlier),
     /// computes simultaneous impact / staggered launch times, and drives the <c>Plan → Position → Ready → Fire → Assess</c>
     /// state machine. Zero Unity dependencies.
     /// </summary>
@@ -155,6 +155,9 @@ namespace Nucleus.Pure.Tactics
         /// <summary>Allowance on the straight-line transit time for turns and detours.</summary>
         public const float TransitMargin = 1.25f;
 
+        /// <summary>Longest time from the plan to the impact (flight to the launch point and of the missile), s. Longer: every shooter attacks on its own.</summary>
+        public const float MaxPlanSeconds = 420f;
+
         private static readonly float[] RingFractions = { 0.90f, 0.76f, 0.62f, 0.48f, 0.36f };
         private static readonly double[] BearingOffsetsRad =
         {
@@ -175,6 +178,7 @@ namespace Nucleus.Pure.Tactics
         /// <summary>
         /// Computes launch points, targets, and coordinated launch/impact times for the active shooters.
         /// <paramref name="riskAt"/> returns the air-defence risk at a candidate launch point for a shooter (its bot id; null = 0 risk).
+        /// Launch and hold points stay inside the map (<paramref name="mapSizeX"/>, <paramref name="mapSizeZ"/>; 0 = size unknown, no limit).
         /// </summary>
         public static void Plan(
             IReadOnlyList<SalvoShooterInput> shooters,
@@ -189,7 +193,9 @@ namespace Nucleus.Pure.Tactics
             Func<XZ, uint, float> riskAt,
             SalvoPlanResult result,
             bool useReadyNowTiming = false,
-            float readyMarginSeconds = DefaultPushLeadSeconds)
+            float readyMarginSeconds = DefaultPushLeadSeconds,
+            double mapSizeX = 0.0,
+            double mapSizeZ = 0.0)
         {
             result.Clear();
             if (shooters == null || shooters.Count == 0)
@@ -263,26 +269,28 @@ namespace Nucleus.Pure.Tactics
 
                 int combinedRounds = RoundsOn(shooters, targets, fireTargetId);
 
+                float flightSpeed = sh.EffectiveFlightSpeed > 50f
+                    ? sh.EffectiveFlightSpeed
+                    : (sh.MunitionSpeed > 50f ? sh.MunitionSpeed : 300f);
+                float acSpeed = Math.Max(50f, sh.Speed);
+
                 bool found = TryPickLaunchPoint(
                     in sh, adSites, fireTargetPos,
                     isCorridorAd ? false : targetMobile,
                     isCorridorAd ? false : targetHardened,
                     fireTargetIsAd,
                     combinedRounds, minPk, riskAt,
-                    out XZ launchPt, out float launchRange, out float pk, out bool anySafePoint);
+                    acSpeed, flightSpeed, readyMarginSeconds, mapSizeX, mapSizeZ,
+                    out XZ launchPt, out float launchRange, out float pk, out string failReason);
 
                 if (!found)
                 {
                     result.Clear();
-                    result.AbortReason = anySafePoint ? "low_pk" : "no_safe_point";
+                    result.AbortReason = failReason;
                     return;
                 }
 
-                float flightSpeed = sh.EffectiveFlightSpeed > 50f
-                    ? sh.EffectiveFlightSpeed
-                    : (sh.MunitionSpeed > 50f ? sh.MunitionSpeed : 300f);
                 float tof = launchRange / flightSpeed;
-                float acSpeed = Math.Max(50f, sh.Speed);
                 double transitSec = useReadyNowTiming
                     ? readyMarginSeconds
                     : XZ.Distance(sh.Pos, launchPt) / acSpeed + readyMarginSeconds;
@@ -292,7 +300,7 @@ namespace Nucleus.Pure.Tactics
                     latestImpactT = requiredMainImpact;
                 }
 
-                XZ holdPt = ComputeHoldPoint(launchPt, fireTargetPos, HoldBackMeters);
+                XZ holdPt = MapBounds.Clamp(ComputeHoldPoint(launchPt, fireTargetPos, HoldBackMeters), mapSizeX, mapSizeZ);
                 result.MaxTransitSeconds = Math.Max(result.MaxTransitSeconds, (float)(XZ.Distance(sh.Pos, holdPt) / acSpeed) * TransitMargin);
                 result.Shooters.Add(new SalvoShooterPlan
                 {
@@ -489,26 +497,36 @@ namespace Nucleus.Pure.Tactics
             int combinedSalvoRounds,
             float minPk,
             Func<XZ, uint, float> riskAt,
+            float aircraftSpeed,
+            float flightSpeed,
+            float readyMarginSeconds,
+            double mapSizeX,
+            double mapSizeZ,
             out XZ launchPoint,
             out float launchRange,
             out float bestPk,
-            out bool anySafePoint)
+            out string failReason)
         {
             launchPoint = default;
             launchRange = 0f;
             bestPk = 0f;
-            anySafePoint = false;
+            failReason = null;
+            bool anySafePoint = false;
+            bool anyTooLong = false;
 
             double baseAngle = Math.Atan2(sh.Pos.Z - fireTargetPos.Z, sh.Pos.X - fireTargetPos.X);
-            if (XZ.Distance(sh.Pos, fireTargetPos) < 1.0)
+            double distance = XZ.Distance(sh.Pos, fireTargetPos);
+            if (distance < 1.0)
             {
                 baseAngle = 0.0;
             }
 
-            // Evaluate rings from farthest to nearest; pick the farthest ring where a point under ALR passes minPk.
-            for (int ri = 0; ri < RingFractions.Length; ri++)
+            // First the rings not beyond the shooter, farthest first: one already in range fires from where it is. Farther ones only
+            // when none of these will do, nearest first.
+            float[] rings = RingsFor(sh.WeaponRange, (float)distance);
+            for (int ri = 0; ri < rings.Length; ri++)
             {
-                float r = sh.WeaponRange * RingFractions[ri];
+                float r = rings[ri];
                 if (r < 500f)
                 {
                     continue;
@@ -518,11 +536,16 @@ namespace Nucleus.Pure.Tactics
                 XZ ringBestPt = default;
                 float ringBestRisk = float.MaxValue;
                 float ringBestPk = 0f;
+                double ringBestTransit = double.MaxValue;
 
                 for (int bi = 0; bi < BearingOffsetsRad.Length; bi++)
                 {
                     double ang = baseAngle + BearingOffsetsRad[bi];
                     var pt = new XZ(fireTargetPos.X + Math.Cos(ang) * r, fireTargetPos.Z + Math.Sin(ang) * r);
+                    if (!MapBounds.Contains(pt, mapSizeX, mapSizeZ, MapBounds.DefaultMarginMeters))
+                    {
+                        continue; // no risk is known out there, so such a point would always look the safest
+                    }
                     float risk = riskAt != null ? riskAt(pt, sh.BotId) : 0f;
                     if (risk > sh.Alr)
                     {
@@ -536,12 +559,22 @@ namespace Nucleus.Pure.Tactics
                     {
                         continue;
                     }
-                    if (!ringHasCandidate || risk < ringBestRisk - 0.02f || (Math.Abs(risk - ringBestRisk) <= 0.02f && pkRes.Pk > ringBestPk))
+                    double transit = XZ.Distance(sh.Pos, pt);
+                    if (transit / aircraftSpeed + readyMarginSeconds + r / flightSpeed > MaxPlanSeconds)
+                    {
+                        anyTooLong = true;
+                        continue;
+                    }
+                    bool sameRisk = Math.Abs(risk - ringBestRisk) <= 0.02f;
+                    bool better = pkRes.Pk > ringBestPk + 0.01f
+                        || (pkRes.Pk >= ringBestPk - 0.01f && transit < ringBestTransit);
+                    if (!ringHasCandidate || risk < ringBestRisk - 0.02f || (sameRisk && better))
                     {
                         ringHasCandidate = true;
                         ringBestPt = pt;
                         ringBestRisk = risk;
                         ringBestPk = pkRes.Pk;
+                        ringBestTransit = transit;
                     }
                 }
 
@@ -554,7 +587,38 @@ namespace Nucleus.Pure.Tactics
                 }
             }
 
+            failReason = anyTooLong ? "too_long" : anySafePoint ? "low_pk" : "no_safe_point";
             return false;
+        }
+
+        /// <summary>Launch ranges to try, in order: not beyond the shooter's own distance from far to near, then the ones beyond it from near to far.</summary>
+        private static float[] RingsFor(float weaponRange, float distance)
+        {
+            int n = RingFractions.Length;
+            bool inRange = distance < weaponRange * RingFractions[0];
+            var rings = new float[inRange ? n + 1 : n];
+            int k = 0;
+            if (inRange)
+            {
+                rings[k++] = distance;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                float r = weaponRange * RingFractions[i];
+                if (!inRange || r < distance)
+                {
+                    rings[k++] = r;
+                }
+            }
+            for (int i = n - 1; i >= 0 && k < rings.Length; i--)
+            {
+                float r = weaponRange * RingFractions[i];
+                if (r >= distance)
+                {
+                    rings[k++] = r;
+                }
+            }
+            return rings;
         }
 
         private static AgShotPkResult EvaluateCorridorPk(

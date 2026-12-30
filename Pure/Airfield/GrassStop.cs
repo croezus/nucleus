@@ -27,7 +27,10 @@ namespace Nucleus.Pure.Airfield
         public const float SideAcceleration = 3.5f;
         /// <summary>Braking the plan counts on, m/s2; the player's landings on the grass reached 8 to 10.</summary>
         public const float Braking = 5f;
-        private const float HeavyRadius = 12f;
+        /// <summary>The same for light jets: on full brakes the bots reached about 7 on the grass (tracker #133).</summary>
+        private const float LightBraking = 6.5f;
+        /// <summary>Larger aircraft brake and turn like heavy ones.</summary>
+        public const float HeavyRadius = 12f;
         private const float Crawl = 12f;
 
         public readonly List<GrassPoint> Points = new List<GrassPoint>(96);
@@ -36,13 +39,16 @@ namespace Nucleus.Pure.Airfield
         /// <summary>Metres of the way at which the whole aircraft is off the runway.</summary>
         public readonly float ClearAt;
         public readonly float TurnSpeed;
+        private readonly float _braking;
 
         /// <param name="turnAt">Metres ahead at which it leaves the straight.</param>
         /// <param name="side">1 = right, -1 = left.</param>
         /// <param name="angle">Degrees between the runway and the last, straight part.</param>
         /// <param name="lateral">Metres to the side until the aircraft is clear of the runway.</param>
-        public GrassStop(float turnAt, int side, float angle, float lateral, float turnSpeed)
+        /// <param name="braking">Before the turn, <see cref="BrakingFor"/>.</param>
+        public GrassStop(float turnAt, int side, float angle, float lateral, float turnSpeed, float braking = Braking)
         {
+            _braking = braking;
             TurnAt = turnAt;
             TurnSpeed = turnSpeed;
             double radius = turnSpeed * turnSpeed / SideAcceleration;
@@ -78,12 +84,30 @@ namespace Nucleus.Pure.Airfield
 
         public static float SpeedFor(float aircraftRadius) => aircraftRadius > HeavyRadius ? 20f : 28f;
 
+        public static float BrakingFor(float aircraftRadius) => aircraftRadius > HeavyRadius ? Braking : LightBraking;
+
         public static float StopLength(float speed) => speed * speed / (2f * Braking) + 10f;
 
         /// <summary>Metres until <paramref name="speed"/> is down to the turn-off speed.</summary>
-        public static float BrakeLength(float speed, float turnSpeed)
+        public static float BrakeLength(float speed, float turnSpeed, float braking = Braking)
         {
-            return speed <= turnSpeed ? 0f : (speed * speed - turnSpeed * turnSpeed) / (2f * Braking);
+            return speed <= turnSpeed ? 0f : (speed * speed - turnSpeed * turnSpeed) / (2f * braking);
+        }
+
+        /// <summary>Seconds until the whole aircraft is off the runway; infinite when it hardly moves.</summary>
+        public float ClearIn(float metres, float speed)
+        {
+            if (metres >= ClearAt)
+            {
+                return 0f;
+            }
+            if (!(speed > 5f))
+            {
+                return float.PositiveInfinity;
+            }
+            float straight = Math.Max(0f, TurnAt - metres);
+            float rest = ClearAt - Math.Max(metres, TurnAt);
+            return straight / (0.5f * (speed + Math.Min(speed, TurnSpeed))) + rest / (0.9f * Math.Min(speed, TurnSpeed));
         }
 
         /// <summary>The point nearest to the aircraft, not before <paramref name="from"/>.</summary>
@@ -123,7 +147,7 @@ namespace Nucleus.Pure.Airfield
                 return;
             }
             float left = Math.Max(0f, TurnAt - metres);
-            float want = (float)Math.Sqrt(TurnSpeed * TurnSpeed + 2f * Braking * left);
+            float want = (float)Math.Sqrt(TurnSpeed * TurnSpeed + 2f * _braking * left);
             if (speed > want)
             {
                 brake = Math.Min(1f, (speed - want) * 0.4f);

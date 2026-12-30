@@ -49,6 +49,9 @@ namespace Nucleus.AI.Brain
         public readonly uint[] JamSeenMark = new uint[MaxJamSeenSlots];
         public uint JamSeenGen;
 
+        /// <summary>Emitters left to another jammer of the side, for one trace line each.</summary>
+        public readonly HashSet<uint> JamYielded = new HashSet<uint>();
+
         public bool LaserActive;
         public bool LaserFiring;
         public bool LaserOnMissile;
@@ -156,6 +159,7 @@ namespace Nucleus.AI.Brain
             Array.Clear(JamSeenReadyAt, 0, JamSeenReadyAt.Length);
             Array.Clear(JamSeenMark, 0, JamSeenMark.Length);
             JamSeenGen = 0;
+            JamYielded.Clear();
             LaserActive = false;
             LaserFiring = false;
             LaserOnMissile = false;
@@ -1336,7 +1340,8 @@ namespace Nucleus.AI.Brain
                         if (isSarh && allyMsl.owner != null && !allyMsl.owner.disabled && hq.IsTargetBeingTracked(allyMsl.owner))
                         {
                             float dOwner = Vector3.Distance(selfPos, allyMsl.owner.transform.position);
-                            if (dOwner <= maxRange && HasLos(selfPos, allyMsl.owner))
+                            if (dOwner <= maxRange && HasLos(selfPos, allyMsl.owner)
+                                && !LeftToOtherJammer(c, aux, hq, allyMsl.owner, dOwner, assignedSojTarget))
                             {
                                 AddJamCandidate(allyMsl.owner, JamCandidateKind.AllySarhLauncher, dOwner, false);
                             }
@@ -1380,6 +1385,11 @@ namespace Nucleus.AI.Brain
                             {
                                 ClearJamSeenEntry(aux, uid);
                             }
+                            continue;
+                        }
+                        if (LeftToOtherJammer(c, aux, hq, u, d, assignedSojTarget))
+                        {
+                            ClearJamDarkEntry(aux, uid);
                             continue;
                         }
                         if (darkHold && !darkInNotice)
@@ -1529,7 +1539,26 @@ namespace Nucleus.AI.Brain
                 aux.JamPodsOn = pods;
                 TraceAux(c, "jam_pods", aux.JamPrimaryId, pods, primaryRange, charge);
             }
-            JamCoordinator.ReportActiveJam(hq, c.Bot.Id, aux.JamIds, validCount, c.Now);
+            JamCoordinator.ReportActiveJam(hq, c.Bot.Id, aux.JamIds, validCount, assignedSojTarget, c.Now);
+        }
+
+        /// <summary>
+        /// Another jammer of the side holds this emitter, so it is no candidate here (tracker #48). Not asked for threats at this aircraft
+        /// itself or for missiles at allies: those may be jammed by two.
+        /// </summary>
+        private static bool LeftToOtherJammer(BrainContext c, AuxState aux, FactionHQ hq, Unit u, float range, uint assignedSojTarget)
+        {
+            uint id = u.persistentID.Id;
+            if (!JamCoordinator.JammedByOther(hq, id, c.Bot.Id, id == assignedSojTarget, c.Now))
+            {
+                aux.JamYielded.Remove(id);
+                return false;
+            }
+            if (aux.JamYielded.Add(id))
+            {
+                TraceAux(c, "jam_yield", id, aux.JamCount, range, aux.Power != null ? aux.Power.GetCharge() : float.NaN);
+            }
+            return true;
         }
 
         private static void UpdateLaserCore(BotState bot, Aircraft aircraft, FactionHQ hq, float now, AuxState aux, BrainContext traceCtx)

@@ -38,5 +38,27 @@ namespace Nucleus.Tests
             Assert.True(float.IsNaN(CaptureMath.TargetScore(true, 0f, 0.25f, 41000f, 0)));
             Assert.True(float.IsNaN(CaptureMath.TargetScore(true, 0.3f, 0.25f, 5000f, 0)));
         }
+
+        [Fact]
+        public void EasyTarget_IsNearSafeAndWithoutAirDefence()
+        {
+            Assert.True(CaptureMath.IsEasy(0f, 0.15f, 12000f, 0)); // Fissure station I4 of tracker #162
+            Assert.True(CaptureMath.IsEasy(0.07f, 0.15f, 25000f, 0));
+            Assert.False(CaptureMath.IsEasy(0.08f, 0.15f, 12000f, 0));
+            Assert.False(CaptureMath.IsEasy(0f, 0.15f, 25100f, 0));
+            Assert.False(CaptureMath.IsEasy(0f, 0.15f, 12000f, 1));
+        }
+
+        [Theory]
+        [InlineData(LogisticsStance.Offensive, true, true)]
+        [InlineData(LogisticsStance.Offensive, false, true)]
+        [InlineData(LogisticsStance.Balanced, true, true)]
+        [InlineData(LogisticsStance.Balanced, false, false)]
+        [InlineData(LogisticsStance.Defensive, true, false)]
+        [InlineData(LogisticsStance.Defensive, false, false)]
+        public void Capture_NeedsTheOffensiveOrAnEasyTarget(LogisticsStance stance, bool easy, bool allowed)
+        {
+            Assert.Equal(allowed, CaptureMath.Allowed(stance, easy));
+        }
     }
 }

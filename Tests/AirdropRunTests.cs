@@ -246,6 +246,87 @@ namespace Nucleus.Tests
             Assert.NotEqual(RunStep.Release, AirdropRun.Decide(940f, 100f, 0, false, 1e9, AirdropRun.LateMeters));
         }
 
+        /// <summary>
+        /// A helicopter begins its run 2200 m out while it still turns in, as VL-49 #2117 did (tracker #155): course once a second, release every
+        /// step, limits of <c>CargoRun.Step</c>. Returns the units dropped; <paramref name="offLine"/> = distance from the line at the end.
+        /// </summary>
+        private static int FlyTurningIn(double headingOffDegrees, bool follow, out double offLine)
+        {
+            const float speed = 121f;
+            const float aimIndex = 0.5f;
+            const double dt = 0.05;
+            double x = 0, z = -2200, h = headingOffDegrees * Math.PI / 180.0, dirX = 0, dirZ = 1, since = 1e9;
+            int dropped = 0;
+            offLine = 0;
+            for (int i = 0; i < 2000 && dropped < 2; i++)
+            {
+                double distance = Math.Sqrt(x * x + z * z);
+                if (i % 20 == 0 && follow && AirdropRun.FollowsTarget(false, false, dropped > 0, (float)distance, speed, aimIndex))
+                {
+                    dirX = -x / distance;
+                    dirZ = -z / distance;
+                }
+                double turn = Math.IEEERemainder(Math.Atan2(dirX * 5000 - x, dirZ * 5000 - z) - h, 2 * Math.PI);
+                double max = 8.0 * Math.PI / 180.0 * dt;
+                h += Math.Max(-max, Math.Min(max, turn));
+                x += Math.Sin(h) * speed * dt;
+                z += Math.Cos(h) * speed * dt;
+                since += dt;
+                offLine = Math.Abs(x * dirZ - z * dirX);
+                RunStep step = AirdropRun.Decide((float)(-x * dirX - z * dirZ), speed, aimIndex - dropped, dropped > 0, since, AirdropRun.LateMeters);
+                if (step == RunStep.Missed)
+                {
+                    break;
+                }
+                double offCourse = Math.Abs(Math.IEEERemainder(h - Math.Atan2(dirX, dirZ), 2 * Math.PI)) * 180.0 / Math.PI;
+                if (step == RunStep.Release && (dropped > 0 || (offLine <= 200 && offCourse <= 25)))
+                {
+                    dropped++;
+                    since = 0;
+                }
+            }
+            return dropped;
+        }
+
+        [Fact]
+        public void AFixedLine_IsMissed_ByAHelicopterThatStillTurnsIn()
+        {
+            Assert.Equal(0, FlyTurningIn(60.0, follow: false, out double offLine));
+            Assert.InRange(offLine, 300.0, 450.0); // #2117: 385 m
+        }
+
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(60.0)]
+        [InlineData(-60.0)]
+        [InlineData(75.0)]
+        public void ALineThatFollowsTheTarget_IsHit(double headingOffDegrees)
+        {
+            Assert.Equal(2, FlyTurningIn(headingOffDegrees, follow: true, out double offLine));
+            Assert.InRange(offLine, 0.0, 50.0);
+        }
+
+        [Theory]
+        [InlineData(false, false, false, 2200f, true)]
+        [InlineData(true, false, false, 2200f, false)] // the heading was chosen for the ground (tracker #128)
+        [InlineData(false, true, false, 2200f, false)]
+        [InlineData(false, false, true, 2200f, false)]
+        [InlineData(false, false, false, 900f, false)] // steady before the release
+        [InlineData(false, false, false, 0.5f, false)]
+        public void TheLine_FollowsTheTarget_OnlyBeforeTheRelease(bool chosenHeading, bool missed, bool started, float distance, bool expected)
+        {
+            Assert.Equal(expected, AirdropRun.FollowsTarget(chosenHeading, missed, started, distance, 121f, 0.5f));
+        }
+
+        [Theory]
+        [InlineData(0, true)]
+        [InlineData(1, true)] // #2117 turned to a landing after one missed pass
+        [InlineData(2, false)]
+        public void ACapture_FliesASecondPass_ThenLands(int missedPasses, bool expected)
+        {
+            Assert.Equal(expected, AirdropRun.CaptureFliesAgain(missedPasses));
+        }
+
         [Fact]
         public void HoverDrop_WaitsUntilItStandsOverTheTarget()
         {

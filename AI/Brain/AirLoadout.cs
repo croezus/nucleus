@@ -47,6 +47,10 @@ namespace Nucleus.AI.Brain
         public float GunDrag;
         public float GunGravMult;
 
+        /// <summary>TU1: a gun in a turret (Chicane, under 5 km of range) and its limits; null = none. It shoots where the nose does not point.</summary>
+        public WeaponStation TurretStation;
+        public TurretGun TurretGun;
+
         public int AaMissiles;
 
         /// <summary>Armed with a standard gun (&lt; 5 km) only, from the start: the gun is its main weapon.</summary>
@@ -302,6 +306,19 @@ namespace Nucleus.AI.Brain
                 }
                 if (w.gun)
                 {
+                    if (w.targetRequirements.maxRange < 5000f && w.targetRequirements.maxRange > l.TurretGun.Range && s.GetTurret() is Turret turret && turret != null)
+                    {
+                        BrainAccess.TurretElevation(turret, out float minElevation, out float maxElevation);
+                        l.TurretStation = s;
+                        l.TurretGun = new TurretGun
+                        {
+                            Range = w.targetRequirements.maxRange,
+                            MaxTargetSpeed = w.targetRequirements.maxSpeed,
+                            TraverseDeg = turret.GetTraverseRange(),
+                            MinElevationDeg = minElevation,
+                            MaxElevationDeg = maxElevation,
+                        };
+                    }
                     if (w.targetRequirements.maxRange > l.GunRange)
                     {
                         l.GunRange = w.targetRequirements.maxRange;

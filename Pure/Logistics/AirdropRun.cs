@@ -105,6 +105,20 @@ namespace Nucleus.Pure.Logistics
             return started || toRelease <= DoorSeconds * speed ? RunStep.OpenDoors : RunStep.Wait;
         }
 
+        /// <summary>
+        /// True while the line of a run is laid anew through the target (tracker #155): VL-49 #2117 began its run while it still turned in, kept
+        /// the first line and passed 385 m beside it with its load. Not on a heading chosen for the ground, and not shortly before the release.
+        /// </summary>
+        public static bool FollowsTarget(bool chosenHeading, bool missed, bool started, float distanceMeters, float speed, float aimIndex)
+        {
+            return !chosenHeading && !missed && !started && distanceMeters > 1f && NavalDrop.KeepAiming(distanceMeters, speed, aimIndex);
+        }
+
+        private const int CapturePasses = 2;
+
+        /// <summary>True when a helicopter with vehicles for a capture flies another pass after <paramref name="missedPasses"/>; else it lands.</summary>
+        public static bool CaptureFliesAgain(int missedPasses) => missedPasses < CapturePasses;
+
         public const float DropAltMeters = 200f;
         /// <summary>Limit of the level run over the target; an estimate, higher is easier to see for air defence.</summary>
         private const float MaxOverTargetMeters = 600f;

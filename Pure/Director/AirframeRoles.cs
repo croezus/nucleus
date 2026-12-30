@@ -32,6 +32,8 @@ namespace Nucleus.Pure.Director
         public bool Radome;
         /// <summary>0.22.0: true when the aircraft can carry over-horizon / standoff A-G munitions (AShM-300, AGM-99, ALM-C450, Tusko-B, glide bombs).</summary>
         public bool HasStandoffAg;
+        /// <summary>Most conventional long-range missiles one legal loadout carries (<see cref="Capability.VolleyStores"/>).</summary>
+        public int MaxVolley;
         /// <summary>0.22.0: true when the aircraft has no internal gun (e.g. Alkyon AB-4, Darkreach) — discourages frontline CAP/Escort.</summary>
         public bool NoGun;
         /// <summary>0.22.0: clean prefab RCS (0 = unknown; &lt; 0.20 = stealth).</summary>
@@ -61,6 +63,10 @@ namespace Nucleus.Pure.Director
         public float AntiShip;
         /// <summary>Cost relative to the median type (1 = median).</summary>
         public float RelativeCost;
+        /// <summary>Long-range missiles it carries against the type that carries the most (SV7; 0 = none or unknown).</summary>
+        public float Volley;
+        /// <summary><see cref="StrategicBomber"/> for a loadout of long-range missiles: load and <see cref="Volley"/>, not price or slow turns (0 = unknown).</summary>
+        public float VolleyBomber;
 
         public float Get(AirframeRole r)
         {
@@ -88,7 +94,7 @@ namespace Nucleus.Pure.Director
                 case AirframeRole.Interceptor: Interceptor = v; break;
                 case AirframeRole.StrikeFighter: StrikeFighter = v; break;
                 case AirframeRole.Attacker: Attacker = v; break;
-                case AirframeRole.StrategicBomber: StrategicBomber = v; break;
+                case AirframeRole.StrategicBomber: StrategicBomber = v; VolleyBomber = 0f; break; // an override counts for missiles too
                 case AirframeRole.Sead: Sead = v; break;
                 case AirframeRole.Ew: Ew = v; break;
                 case AirframeRole.Awacs: Awacs = v; break;
@@ -180,6 +186,7 @@ namespace Nucleus.Pure.Director
             var speed = new float[n];
             var cost = new float[n];
             var arm = new float[n];
+            int maxVolley = 0;
             for (int i = 0; i < n; i++)
             {
                 AirframeFacts f = facts[i];
@@ -192,6 +199,7 @@ namespace Nucleus.Pure.Director
                 speed[i] = f.MaxSpeed;
                 cost[i] = f.Cost;
                 arm[i] = f.ArmRange;
+                maxVolley = Math.Max(maxVolley, f.MaxVolley);
             }
             float medianCost = Median(cost);
             for (int i = 0; i < n; i++)
@@ -240,6 +248,9 @@ namespace Nucleus.Pure.Director
                 w.Attacker = hasAg ? Mean(pAg, pAgRange, 0.5f * (1f - pCost) + 0.5f * pSpeed) : 0f;
                 // The heaviest A-G load on a big, slow-turning, costly airframe: kept away from the front unless using standoff munitions.
                 w.StrategicBomber = hasAg ? Mean(pAg, 1f - pTurn, pCost) * (pAg >= 0.5f ? 1f : 0.5f) : 0f;
+                // SV7: with long-range missiles the number of them counts, not a high price and slow turns.
+                w.Volley = maxVolley > 0 ? f.MaxVolley / (float)maxVolley : 0f;
+                w.VolleyBomber = hasAg && w.Volley > 0f ? Mean(pAg, w.Volley) : 0f;
                 w.Sead = f.ArmRange > 0f ? Mean(Percentile(arm, arm[i]), pSpeed) : 0f;
                 // A jammer carrier; a heavy striker that can also hang a pod (Alkyon) is less of a dedicated jammer.
                 w.Ew = f.Jammer ? 1f - 0.5f * pAg : 0f;
@@ -260,10 +271,13 @@ namespace Nucleus.Pure.Director
         /// <summary>
         /// Suitability (0..1) of a type with <paramref name="w"/> for <paramref name="mission"/>. <paramref name="contested"/>: enemy air or
         /// radar SAMs at the target. <paramref name="standoffLoadout"/>: true when the loadout outranges the SAMs (lifts the BomberContested penalty).
+        /// <paramref name="volleyLoadout"/>: it carries long-range missiles, so <see cref="RoleWeights.VolleyBomber"/> takes the place of the bomber weight.
         /// </summary>
-        public static float Suitability(in RoleWeights w, MissionType mission, bool contested, in RoleTuning t, StrikeKind kind, bool standoffLoadout)
+        public static float Suitability(in RoleWeights w, MissionType mission, bool contested, in RoleTuning t, StrikeKind kind, bool standoffLoadout,
+            bool volleyLoadout = false)
         {
             float s;
+            float bomber = volleyLoadout && w.VolleyBomber > 0f ? w.VolleyBomber : w.StrategicBomber;
             switch (mission)
             {
                 case MissionType.Cap:
@@ -277,17 +291,17 @@ namespace Nucleus.Pure.Director
                     switch (kind)
                     {
                         case StrikeKind.AntiShip:
-                            s = Max(w.AntiShip, w.DeepStrike, 0.85f * w.StrategicBomber);
+                            s = Max(w.AntiShip, w.DeepStrike, 0.85f * bomber);
                             break;
                         case StrikeKind.Fortified:
                         case StrikeKind.Standoff:
-                            s = Max(w.DeepStrike, w.StrategicBomber, w.StrikeFighter);
+                            s = Max(w.DeepStrike, bomber, w.StrikeFighter);
                             break;
                         case StrikeKind.AntiArmor:
-                            s = Max(w.Attacker, w.StrikeFighter, 0.4f * w.StrategicBomber);
+                            s = Max(w.Attacker, w.StrikeFighter, 0.4f * bomber);
                             break;
                         default:
-                            s = Math.Max(Max(w.StrikeFighter, contested ? 0.55f * w.Attacker : w.Attacker, w.StrategicBomber), w.DeepStrike);
+                            s = Math.Max(Max(w.StrikeFighter, contested ? 0.55f * w.Attacker : w.Attacker, bomber), w.DeepStrike);
                             break;
                     }
                     if (contested && !standoffLoadout)

@@ -16,7 +16,7 @@ namespace Nucleus.Core
     internal static class ConfigMigrations
     {
         /// <summary>The config version of this build: bumped whenever a default changes on purpose.</summary>
-        public const int Current = 48;
+        public const int Current = 49;
 
         public static ConfigEntry<int> Version;
 
@@ -222,6 +222,11 @@ namespace Nucleus.Core
             {
                 // Tracker #130: the dive is flown with the direct stick, which has no 51.6 deg limit.
                 Force(BrainConfig.StratobombDiveAngle, StratobombTuning.Default.DiveAngleDeg, "Brain.Stratobomb.DiveAngleDeg");
+            }
+            if (v < 49)
+            {
+                // Tracker #133 (QT1): with 15 s most quick takeoffs were refused.
+                Force(AirfieldConfig.QuickTakeoffMinSaving, 5f, "Airfield.QuickTakeoffMinSaving");
             }
             Version.Value = Current;
             cfg.Save();

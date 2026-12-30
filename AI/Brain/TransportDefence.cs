@@ -204,6 +204,13 @@ namespace Nucleus.AI.Brain
             bot.HeloLastFlareAt = float.NegativeInfinity;
         }
 
+        /// <summary>Time to impact of the nearest missile, s; infinite = none.</summary>
+        public static float MissileSeconds(Aircraft aircraft)
+        {
+            NearestThreat(aircraft, out _, out float tti);
+            return tti;
+        }
+
         private static Missile NearestThreat(Aircraft aircraft, out float bestDist, out float bestTti)
         {
             bestDist = float.MaxValue;

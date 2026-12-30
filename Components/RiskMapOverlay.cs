@@ -48,6 +48,7 @@ namespace Nucleus.Components
         private static int _lastRemoteSeq = -1;
 
         // The picture in progress: cells (host only), then rows of pixels, then the texture and its place on the map together.
+        private static readonly OverlayBandHold BandHold = new OverlayBandHold();
         private static readonly RiskRaster Raster = new RiskRaster();
         private static readonly Color32[] Palette = new Color32[256];
         private static readonly float[] Row = new float[TexSize];
@@ -121,11 +122,9 @@ namespace Nucleus.Components
             }
             SetVisible(_hasPicture);
 
-            int band = Mathf.Clamp(RiskConfig.OverlayBand.Value, 0, RiskBands.Count - 1);
             RiskOverlayLayer layer = RiskConfig.OverlayLayer != null ? RiskConfig.OverlayLayer.Value : RiskOverlayLayer.Combined;
             float alpha = Mathf.Clamp01(RiskConfig.OverlayAlpha.Value);
             ActiveFaction = fm.Name;
-            ActiveBand = band;
             ActiveLayer = layer;
             ActiveSurfaceRadarCount = fm.SurfaceRadarMap != null ? fm.SurfaceRadarMap.Count : 0;
             ActiveAirRadarCount = fm.AirRadars != null ? fm.AirRadars.Count : 0;
@@ -134,6 +133,8 @@ namespace Nucleus.Components
             BotState selBot = DebugOverlay.SelectedId != 0 ? BotRegistry.FindById(DebugOverlay.SelectedId) : null;
             RiskMask mask = selBot != null && selBot.Aircraft != null && ReferenceEquals(selBot.Aircraft.NetworkHQ, fm.Hq)
                 ? RiskRoutes.MaskOf(selBot) : null;
+            int band = BandFor(fm, selBot, RiskConfig.OverlayFollowsBand, RiskConfig.OverlayBand.Value, BandHold);
+            ActiveBand = band;
             float rcsFactor = mask != null && mask.HasStealth ? mask.RcsFactor : 1f;
             float irScale = mask != null && mask.HasIrScale ? mask.IrScale : 1f;
             float displayFactor = DisplayFactorOf(map);
@@ -184,6 +185,21 @@ namespace Nucleus.Components
             }
             StepPaint(deadline);
             Place(displayFactor);
+        }
+
+        /// <summary>
+        /// The band to draw: with <paramref name="auto"/> that of the selected bot (<see cref="RiskRoutes.ViewBandOf"/>) on the map of its own
+        /// faction, else <paramref name="manual"/>.
+        /// </summary>
+        internal static int BandFor(RiskMap.FactionMap fm, BotState bot, bool auto, int manual, OverlayBandHold hold)
+        {
+            Aircraft aircraft = auto && bot != null ? bot.Aircraft : null;
+            if (aircraft == null || aircraft.disabled || !ReferenceEquals(aircraft.NetworkHQ, fm.Hq))
+            {
+                hold.Reset();
+                return Mathf.Clamp(manual, 0, RiskBands.Count - 1);
+            }
+            return hold.Of(aircraft.persistentID.Id, RiskRoutes.ViewBandOf(bot, aircraft), Time.timeSinceLevelLoad);
         }
 
         internal static RasterLayer LayerOf(RiskOverlayLayer layer)
@@ -239,6 +255,7 @@ namespace Nucleus.Components
                 _tex = null;
             }
             StopPicture();
+            BandHold.Reset();
             _hasPicture = false;
             _image = null;
             _lastVersion = -1;
@@ -311,7 +328,11 @@ namespace Nucleus.Components
             }
             if (RiskConfig.KeyOverlayBand != null && RiskConfig.KeyOverlayBand.Value.IsDown())
             {
-                RiskConfig.OverlayBand.Value = (RiskConfig.OverlayBand.Value + 1) % RiskBands.Count;
+                bool auto = RiskConfig.OverlayAutoBand.Value;
+                int band = RiskConfig.OverlayBand.Value;
+                OverlayBandHold.Cycle(ref auto, ref band);
+                RiskConfig.OverlayAutoBand.Value = auto;
+                RiskConfig.OverlayBand.Value = band;
                 _nextAllowedRedraw = 0f;
             }
             if (RiskConfig.KeyOverlayLayer != null && RiskConfig.KeyOverlayLayer.Value.IsDown())

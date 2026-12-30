@@ -355,6 +355,7 @@ namespace Nucleus.AI.Brain
                     e.F4 = (float)st.Z;
                 }
                 e.F5 = st.Extra;
+                e.F7 = Vector3.Angle(a.transform.forward, at - own); // vanilla fires missiles under 25 deg
                 TraceLog.Emit(ref e, bot);
             }
         }

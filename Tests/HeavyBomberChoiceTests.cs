@@ -154,6 +154,69 @@ namespace Nucleus.Tests
             Assert.True(Share(rewarded, 2) < 50, $"with two up {Share(rewarded, 2)}");
         }
 
+        /// <summary>SV7 (tracker #170): Darkreach and Alkyon with the weights of the trace 20261230_091942 and their volley weights.</summary>
+        private static List<SortieOption> DarkreachOrAlkyon(int darkreachesUp, bool missiles)
+        {
+            SortieOption darkreach = Bought(0, 225f, Darkreach, 16, new RoleWeights
+            {
+                Attacker = 0.768f, StrategicBomber = 0.821f, DeepStrike = 0.82f, AntiShip = 1f, RelativeCost = 3.462f, Volley = 1f, VolleyBomber = 1f,
+            });
+            SortieOption alkyon = Bought(1, 390f, Alkyon, 12, new RoleWeights
+            {
+                StrikeFighter = 0.332f, Attacker = 0.637f, StrategicBomber = 0.929f, DeepStrike = 0.79f, AntiShip = 0.84f, RelativeCost = 6f,
+                Volley = 0.5f, VolleyBomber = 0.643f,
+            });
+            darkreach.ActiveSameType = darkreachesUp;
+            darkreach.ComposedKind = alkyon.ComposedKind = StrikeKind.Standoff;
+            darkreach.Cap.VolleyStores = missiles ? 16 : 0;
+            alkyon.Cap.VolleyStores = missiles ? 12 : 0;
+            return new List<SortieOption> { darkreach, alkyon };
+        }
+
+        [Fact]
+        public void TheBiggerVolleyCarrierIsPreferredForMissiles()
+        {
+            var target = new TargetProfile { RadarSamCount = 2, MaxRadarSamRange = 20 * Km, ClusterSize = 2, TargetsInReach = 12, RewardVolley = true };
+            int Share(int up)
+            {
+                TimesChosen(Wallet(1100f, BudgetPosture.Flush), target, DarkreachOrAlkyon(up, true), StrikeKind.Standoff).TryGetValue(0, out int n);
+                return n;
+            }
+            Assert.True(Share(0) >= 80, $"Darkreach {Share(0)} of 100");
+            Assert.True(Share(2) < Share(0), $"with two up {Share(2)}, before {Share(0)}");
+        }
+
+        [Fact]
+        public void TheVolleyWeightCountsOnlyWithMissiles()
+        {
+            RoleTuning t = RoleTuning.Default;
+            RoleWeights alkyon = DarkreachOrAlkyon(0, true)[1].Roles;
+            RoleWeights unknown = alkyon;
+            unknown.Volley = unknown.VolleyBomber = 0f;
+            float bombs = AirframeRoles.Suitability(in alkyon, MissionType.Strike, false, in t, StrikeKind.Standoff, true);
+            float missiles = AirframeRoles.Suitability(in alkyon, MissionType.Strike, false, in t, StrikeKind.Standoff, true, volleyLoadout: true);
+            Assert.True(missiles < bombs, $"missiles {missiles}, bombs {bombs}");
+            Assert.Equal(bombs, AirframeRoles.Suitability(in unknown, MissionType.Strike, false, in t, StrikeKind.Standoff, true, volleyLoadout: true), 4);
+        }
+
+        [Fact]
+        public void VolleyWeightsFollowTheMissilesCarried()
+        {
+            var facts = new List<AirframeFacts>
+            {
+                new AirframeFacts { MaxAg = 74, MaxVolley = 24, TurnRate = 0.12f, Cost = 225f },
+                new AirframeFacts { MaxAg = 54, MaxVolley = 12, TurnRate = 0.06f, Cost = 390f },
+                new AirframeFacts { MaxAg = 28, TurnRate = 0.15f, Cost = 90f },
+            };
+            var w = new List<RoleWeights>();
+            AirframeRoles.Score(facts, w);
+            Assert.Equal(1f, w[0].Volley, 3);
+            Assert.Equal(0.5f, w[1].Volley, 3);
+            Assert.Equal(0f, w[2].Volley, 3);
+            Assert.True(w[1].StrategicBomber > w[0].StrategicBomber && w[1].VolleyBomber < w[0].VolleyBomber);
+            Assert.Equal(0f, w[2].VolleyBomber, 3);
+        }
+
         [Fact]
         public void ADirectorWithLittleMoneyDoesNotBuyTheDarkreach()
         {

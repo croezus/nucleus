@@ -211,8 +211,10 @@ namespace Nucleus.AI.Director
                     // The best mount per set for A-G and for A-A, summed over the sets (preclusion ignored: a ranking, not a loadout).
                     var ag = default(Capability);
                     var aa = default(Capability);
-                    foreach (HardpointSet set in wm.hardpointSets)
+                    var volley = new float[wm.hardpointSets.Length];
+                    for (int i = 0; i < volley.Length; i++)
                     {
+                        HardpointSet set = wm.hardpointSets[i];
                         int bestAg = 0;
                         int bestAa = 0;
                         foreach (WeaponMount m in set.weaponOptions)
@@ -225,7 +227,7 @@ namespace Nucleus.AI.Director
                             {
                                 f.Radome = true;
                             }
-                            if (m.info == null || m.info.nuclear)
+                            if (m.info == null || m.info.nuclear || m.info.mountedUnit) // a carried drone is no missile of 80 km (HY4)
                             {
                                 continue;
                             }
@@ -246,12 +248,15 @@ namespace Nucleus.AI.Director
                             f.AaRange = Math.Max(f.AaRange, one.AaRange);
                             bestAg = Math.Max(bestAg, one.AgStores);
                             bestAa = Math.Max(bestAa, one.AaStores);
+                            volley[i] = Math.Max(volley[i], one.VolleyStores);
                         }
                         ag.AgStores += bestAg;
                         aa.AaStores += bestAa;
                     }
                     f.MaxAg = Math.Max(f.MaxAg, ag.AgStores);
                     f.MaxAa = Math.Max(f.MaxAa, aa.AaStores);
+                    // Bays that block each other are not summed here: the count decides who carries the big volleys (SV7).
+                    f.MaxVolley = Math.Max(f.MaxVolley, (int)BayConflicts.BestTotal(volley, SortieFactory.SetConflicts(wm.hardpointSets)));
                 }
                 f.NoGun = !hasGun && f.MaxAg > 0;
             }
@@ -284,6 +289,7 @@ namespace Nucleus.AI.Director
             f.Jammer |= c.Jammer;
             f.Radome |= c.Radome;
             f.HasStandoffAg |= c.StandoffAgStores > 0;
+            f.MaxVolley = Math.Max(f.MaxVolley, c.VolleyStores);
         }
 
         private static void ApplyOverrides()
@@ -331,6 +337,7 @@ namespace Nucleus.AI.Director
                   .Append(" EW ").Append(F(w.Ew)).Append(" AWACS ").Append(F(w.Awacs))
                   .Append(" DS ").Append(F(w.DeepStrike)).Append(" ASH ").Append(F(w.AntiShip))
                   .Append(" | RCS ").Append(F(f.CleanRcs)).Append(" | A-G ").Append(f.MaxAg).Append(" A-A ").Append(f.MaxAa)
+                  .Append(" | volley ").Append(f.MaxVolley).Append(" (").Append(F(w.Volley)).Append(')')
                   .Append(" | laser designators ").Append(CapabilityReader.LaserDesignatorsOf(Types[i]))
                   .Append(", turn ").Append(F(f.TurnRate)).Append(" rad/s, T/W ").Append(F(f.ThrustWeight)).Append(", cost ")
                   .Append(f.Cost.ToString("0", CultureInfo.InvariantCulture)).Append(" (x").Append(F(w.RelativeCost)).Append("), range at MIL ")
@@ -351,6 +358,7 @@ namespace Nucleus.AI.Director
                 e.F7 = w.RelativeCost;
                 e.F8 = f.TurnRate;
                 e.F9 = f.RangeMil;
+                e.F10 = w.Volley;
                 TraceLog.Emit(ref e, null);
             }
             ModLog.Info(Subsystem.Director, sb.ToString());

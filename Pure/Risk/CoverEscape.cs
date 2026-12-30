@@ -80,6 +80,13 @@ namespace Nucleus.Pure.Risk
         public static float Limit(float limit, bool intercepts, float interceptLimit) =>
             intercepts ? Math.Min(limit, interceptLimit) : limit;
 
+        /// <summary>
+        /// V35, IC2: a close fight keeps the bot in the cover: a bandit this near with his nose on it is the nearer danger. Not one without
+        /// weapons (a transport).
+        /// </summary>
+        public static bool HeldByCloseFight(float range, float hisAta, bool armed) =>
+            armed && range <= 5000f && hisAta <= 65f;
+
         /// <summary>The bot is clear of the cover: its risk is at most this fraction of the ALR (hysteresis against re-entry).</summary>
         public static bool Clear(float risk, float alr, float clearFraction) => risk <= alr * clearFraction;
 

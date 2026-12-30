@@ -561,7 +561,14 @@ namespace Nucleus.AI.Director
             return false;
         }
 
-        /// <summary>Matches vanilla <c>FactionHQ.MissionsAvailableForLoadout</c>: skips Repairer/Rearmer cargo when no mission needs them.</summary>
+        /// <summary>Repair vehicles without a logistics task: only while the logistics director does not plan the repairs (LR17).</summary>
+        private static bool FallbackRepair => Pure.Logistics.LogisticsPlanner.FallbackMayCarryRepair(
+            LogisticsConfig.On, LogisticsConfig.AirbaseRepair.Value, LogisticsConfig.AirTransport.Value);
+
+        /// <summary>
+        /// Matches vanilla <c>FactionHQ.MissionsAvailableForLoadout</c>: skips Repairer/Rearmer cargo when no mission needs them, and
+        /// repair vehicles also while the logistics director sends them (<see cref="FallbackRepair"/>).
+        /// </summary>
         private static bool MissionsAvailableForTransportLoadout(FactionHQ hq, Loadout loadout)
         {
             if (loadout == null || loadout.mounts == null)
@@ -579,7 +586,8 @@ namespace Nucleus.AI.Director
                 {
                     continue;
                 }
-                if (carried.unitPrefab.TryGetComponent(out Repairer _) && !hq.TryGetAirbaseNeedingRepair(default, out _))
+                if (carried.unitPrefab.TryGetComponent(out Repairer _)
+                    && (!FallbackRepair || !hq.TryGetAirbaseNeedingRepair(default, out _)))
                 {
                     return false;
                 }

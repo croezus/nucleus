@@ -61,6 +61,66 @@ namespace Nucleus.Tests
             Assert.True(worst < 12f, "off the way by " + worst);
         }
 
+        /// <summary>Tracker #133, bookmark 8: a light jet at 53 m/s turned off after 211 m.</summary>
+        [Fact]
+        public void LightJets_TurnOffSooner()
+        {
+            Assert.InRange(GrassStop.BrakeLength(53f, 28f, GrassStop.BrakingFor(9f)) + 10f, 140f, 170f);
+            Assert.Equal(GrassStop.Braking, GrassStop.BrakingFor(20f));
+        }
+
+        /// <summary>The same rollout with the harder braking; on full brakes the bots reached about 7 m/s2.</summary>
+        [Theory]
+        [InlineData(53f)]
+        [InlineData(72f)]
+        public void LightJets_EndClearOfTheRunway(float speed)
+        {
+            float braking = GrassStop.BrakingFor(9f);
+            var g = new GrassStop(GrassStop.BrakeLength(speed, 28f, braking) + 10f, -1, 45f, 45f, 28f, braking);
+            const float dt = 0.02f;
+            float along = 0f, side = 0f, heading = 0f, worst = 0f, t = 0f, atTurn = 0f;
+            int at = 0;
+            while (speed > 0.5f && t < 60f)
+            {
+                at = g.Nearest(at, along, side, out float off);
+                worst = Math.Max(worst, off);
+                atTurn = at * GrassStop.Step < g.TurnAt ? speed : atTurn;
+                g.Speed(at * GrassStop.Step, speed, out float throttle, out float brake);
+                GrassPoint aim = g.Ahead(at, speed);
+                float turn = (float)Math.Atan2(aim.Side - side, aim.Along - along) - heading;
+                float most = 5f / Math.Max(speed, 5f);
+                heading += Math.Max(-most, Math.Min(most, turn * 1.5f)) * dt;
+                speed += (throttle * 4f - brake * 7f - 0.3f) * dt;
+                along += (float)Math.Cos(heading) * speed * dt;
+                side += (float)Math.Sin(heading) * speed * dt;
+                t += dt;
+            }
+            Assert.InRange(atTurn, 26f, 32f);
+            Assert.True(-side >= 40f, "stopped at " + side);
+            Assert.True(worst < 12f, "off the way by " + worst);
+        }
+
+        /// <summary>Ifrit #2940: 15 m before its turn at 33 m/s, clear of the runway 3.9 s later.</summary>
+        [Fact]
+        public void ClearIn_LikeTheMeasuredOne()
+        {
+            var g = new GrassStop(187f, -1, 45f, 25f, 28f); // clear after 293 m, as in the trace
+            Assert.InRange(g.ClearIn(172f, 33f), 3f, 6f);
+            Assert.Equal(0f, g.ClearIn(g.ClearAt + 5f, 20f));
+            Assert.True(float.IsPositiveInfinity(g.ClearIn(172f, 2f))); // it stands
+        }
+
+        /// <summary>C-75 #2992 behind that Ifrit: about 1000 m, 122 m/s, lands at about 75.</summary>
+        [Fact]
+        public void Approach_GoesOn_WhenTheOneAheadIsOffInTime()
+        {
+            Assert.True(LandingGap.Keeps(4.7f, 1000f, 122f, 75f));
+            Assert.False(LandingGap.Keeps(4.7f, 600f, 122f, 75f));
+            Assert.False(LandingGap.Keeps(float.PositiveInfinity, 1000f, 122f, 75f));
+            Assert.False(LandingGap.Keeps(float.NaN, 1000f, 122f, 75f));
+            Assert.True(LandingGap.Keeps(0f, 400f, 80f, 75f)); // off the runway already
+        }
+
         [Fact]
         public void Heavies_TurnOffSlower()
         {

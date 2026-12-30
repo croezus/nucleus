@@ -63,6 +63,29 @@ namespace Nucleus.Tests
             Assert.Equal(5000f, p.Msl, 0);
         }
 
+        [Theory]
+        [InlineData(25000f, 25200f)]
+        [InlineData(36000f, 39000f)] // a radar whose own missiles reach 30 km
+        public void SafeWay_GoesCloseButNotIntoTheTargetsReach(float close, float distance)
+        {
+            SeadPointQuery q = Query(false, -75000, 5000f);
+            q.CloseRange = close;
+            Assert.True(SeadLaunchPoint.Find(in q, out SeadPoint p));
+            Assert.Equal(distance, p.Distance, 0);
+            Assert.True(p.Pos.Z < 0);
+        }
+
+        [Fact]
+        public void HotCloseRings_KeepItFurtherOut()
+        {
+            SeadPointQuery q = Query(false, -75000, 5000f);
+            q.CloseRange = 25000f;
+            Heat(q.Grid, -36000, 0);
+            Assert.True(SeadLaunchPoint.Find(in q, out SeadPoint p));
+            Assert.True(p.Risk <= q.Alr);
+            Assert.True(p.Distance >= 38900f, "distance " + p.Distance);
+        }
+
         [Fact]
         public void Ridge_RaisesTheAltitudeUntilTheRadarIsSeen()
         {

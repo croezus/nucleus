@@ -88,6 +88,7 @@ namespace Nucleus.AI.Director
                     SpawnRole = bot.SpawnRole,
                     OperationId = now < bot.OperationUntil ? bot.OperationId : 0,
                     IsHelo = bot.IsCombatHelo,
+                    AttackHelo = SortieFactory.IsAttackHelo(aircraft.definition),
                     IsSupportAirframe = bot.Scorecard.IsSupportAirframe,
                 };
                 if (aircraft.definition != null)
@@ -184,7 +185,7 @@ namespace Nucleus.AI.Director
                 if (role == MissionType.Strike && a != null)
                 {
                     MissionRequest job = s.Queue.Find(a.RequestId);
-                    unfired = job != null ? cap.CanFlyStrike(job.ThreatRange, EffectiveStrikeKind(job)) : cap.AgStores > 0;
+                    unfired = job != null ? CanFlyStrike(aircraft, in cap, job) : cap.AgStores > 0;
                 }
                 float currentSuit = AirframeCatalog.Suitability(aircraft.definition, role, contested, posture, cap.OverHorizonStores > 0);
                 float? known = BestSuitability[(int)role];
@@ -446,7 +447,7 @@ namespace Nucleus.AI.Director
                         DirectorConfig.Fuel.Value == FuelMode.Planned ? DirectorConfig.FuelTuning : (FuelTuning?)null,
                         Contested(r), r.Type == MissionType.Strike ? EffectiveStrikeKind(r) : StrikeKind.General, r.Id,
                         maxHeloRange, maxHeloIntercept, r.AwacsHunt, hasAvoidOrigin, avoidOrigin, r.LaserBmd, r.OperationId,
-                        Brain.FightWorthGate.ShortMissilesRtb);
+                        Brain.FightWorthGate.ShortMissilesRtb, TargetKindOf(r), SortieFactory.CloseCasRange);
                     if (ok && IsPlainIntercept(r) && Picks.Count == 1)
                     {
                         // Tracker #101: the request order knows nothing of distance.
@@ -729,7 +730,7 @@ namespace Nucleus.AI.Director
                     {
                         speed = Mathf.Max(DefaultSpeed, ap.maxSpeed * 0.6f);
                     }
-                    var pc = new PlanCandidate { Id = bot.Id, Pos = selfXZ, Speed = speed, Cap = cap, IsHelo = bot.IsCombatHelo, IsSupportAirframe = bot.Scorecard.IsSupportAirframe };
+                    var pc = new PlanCandidate { Id = bot.Id, Pos = selfXZ, Speed = speed, Cap = cap, IsHelo = bot.IsCombatHelo, AttackHelo = SortieFactory.IsAttackHelo(bot.Aircraft.definition), IsSupportAirframe = bot.Scorecard.IsSupportAirframe };
                     if (bot.Aircraft.definition != null)
                     {
                         pc.HasRoles = AirframeCatalog.TryGet(bot.Aircraft.definition, out pc.Roles);
@@ -759,7 +760,7 @@ namespace Nucleus.AI.Director
                 DirectorConfig.Fuel.Value == FuelMode.Planned ? DirectorConfig.FuelTuning : (FuelTuning?)null,
                 Contested(newReq), newReq.Type == MissionType.Strike ? EffectiveStrikeKind(newReq) : StrikeKind.General, newReq.Id,
                 maxHeloRange, maxHeloIntercept, newReq.AwacsHunt, hasAvoidOrigin, avoidOrigin, newReq.LaserBmd, newReq.OperationId,
-                Brain.FightWorthGate.ShortMissilesRtb);
+                Brain.FightWorthGate.ShortMissilesRtb, TargetKindOf(newReq), SortieFactory.CloseCasRange);
             if (!filled)
             {
                 return false;

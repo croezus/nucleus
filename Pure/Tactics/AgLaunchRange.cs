@@ -6,7 +6,8 @@ namespace Nucleus.Pure.Tactics
     /// Contextual A-G standoff launch discipline (0.22.5): prevents bots from firing non-cruise, non-ARAD surface missiles
     /// (e.g. Tusko-B, AGM-68) at extreme max range where enemy SAMs/CIWS have plenty of time to intercept them, when the
     /// approach corridor ahead is safe (&lt;= ALR). Anti-radiation missiles (ARAD-116), over-horizon cruise missiles
-    /// (AGM-99, AShM-300, ALM-C450), and nuclear munitions are never held back.
+    /// (AGM-99, AShM-300, ALM-C450), and nuclear munitions are never held back by it; ARADs have a rule of their own
+    /// (<see cref="ShouldCloseInWithArad"/>).
     /// Pure C#, zero Unity dependencies.
     /// </summary>
     public static class AgLaunchRange
@@ -20,6 +21,29 @@ namespace Nucleus.Pure.Tactics
         /// themselves reach 3-5.5 km.
         /// </summary>
         public const float GunDefenceCloseMeters = 7000f;
+
+        /// <summary>
+        /// An ARAD is fired from here on when the way is safe, m (BL1, tracker #171): 19 of 27 hit from within 25 km, 3 of 62 from beyond
+        /// 40 km, because the longer flight gives the defence time to shoot it down.
+        /// </summary>
+        public const float DefaultAradCloseMeters = 25000f;
+        /// <summary>The shooter stays this many times the range of the target's own missiles away from it.</summary>
+        public const float AradSamMargin = 1.2f;
+        /// <summary>With a target that forces a greater distance than this (StratoLance), closing in gains nothing.</summary>
+        public const float AradMaxCloseMeters = 40000f;
+
+        /// <summary>The distance to close in to with an ARAD, m; 0 = fire from as far as possible.</summary>
+        /// <param name="closeRange">Config <c>AradCloseRange</c>, 0 = off.</param>
+        /// <param name="targetSamRange">Reach of the target's own air defence. The risk map hides the target itself, so it counts here.</param>
+        public static float AradCloseMeters(float closeRange, float targetSamRange)
+        {
+            float keepOut = Math.Max(0f, targetSamRange) * AradSamMargin;
+            return closeRange <= 0f || keepOut > AradMaxCloseMeters ? 0f : Math.Max(closeRange, keepOut);
+        }
+
+        /// <summary>Whether to hold an ARAD and close in to <paramref name="closeMeters"/>: only while the risk here and ahead allows it.</summary>
+        public static bool ShouldCloseInWithArad(float range, float closeMeters, float riskHere, float riskAhead, float alr)
+            => closeMeters > 0f && range > closeMeters && riskHere <= alr * 0.85f && riskAhead <= alr;
 
         /// <summary>
         /// Returns <c>true</c> when the bot should hold its A-G missile shot and close a bit further for higher hit/penetration

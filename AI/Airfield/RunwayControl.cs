@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using Nucleus.AI.Logistics;
 using Nucleus.Core;
 using Nucleus.Core.Diagnostics;
 using Nucleus.Pure.Airfield;
@@ -113,6 +114,8 @@ namespace Nucleus.AI.Airfield
         /// <summary>Active lateral runway offset applied only during a bot's Takeoff or Landing FixedUpdate.</summary>
         internal static Vector3 ActiveTakeoffOffset;
         internal static Vector3 ActiveLandingOffset;
+        /// <summary>LA4: height of the aim point above the aircraft during this tick of its landing roll; NaN = vanilla's.</summary>
+        internal static float ActiveRolloutRise = float.NaN;
 
         private static AccessTools.FieldRef<Airbase.Runway, T> Field<T>(string name)
         {
@@ -144,8 +147,10 @@ namespace Nucleus.AI.Airfield
             TaxiTurnAngles.Clear();
             QuickTakeoff.Reset();
             QuickLanding.Reset();
+            ShortRunwayTraced.Clear();
             ActiveTakeoffOffset = Vector3.zero;
             ActiveLandingOffset = Vector3.zero;
+            ActiveRolloutRise = float.NaN;
         }
 
         public static float WidthOf(Airbase.Runway runway)
@@ -447,6 +452,23 @@ namespace Nucleus.AI.Airfield
             }
         }
 
+        /// <summary>QT1: bots of this airbase that taxi to the same runway start and are nearer to it: the line this one would join.</summary>
+        public static int OnTheWay(Aircraft aircraft, Airbase airbase, Vector3 start)
+        {
+            float mine = ToStart(aircraft, start);
+            int count = 0;
+            foreach (KeyValuePair<uint, Taxier> pair in Taxiers)
+            {
+                Aircraft other = pair.Value.Aircraft;
+                if (other != null && other != aircraft && !other.disabled && pair.Value.Airbase == airbase
+                    && (pair.Value.Start - start).sqrMagnitude < 30f * 30f && ToStart(other, start) < mine)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
         /// <summary>The nearest aircraft ahead on the way to the same runway start. Only one closer to the start: no two wait for each other.</summary>
         private static Aircraft Ahead(Taxier me)
         {
@@ -642,7 +664,9 @@ namespace Nucleus.AI.Airfield
             {
                 return true;
             }
-            return p.currentState is AIPilotLandingState;
+            // LR16: it stands on the runway and unloads; nobody may land or take off through it.
+            return p.currentState is AIPilotLandingState
+                || (p.currentState is AIPilotTaxiState && LogisticsDirector.TaskOf(a) is LogisticsDirector.HeloTask task && task.Stranded);
         }
 
         // ------------------------------------------------------------------ formation takeoff
@@ -1099,6 +1123,60 @@ namespace Nucleus.AI.Airfield
             ActiveLandingOffset = right * entry.Slot.LateralOffset;
         }
 
+        /// <summary>Airbase of the last <c>short_runway</c> trace per aircraft.</summary>
+        private static readonly Dictionary<uint, string> ShortRunwayTraced = new Dictionary<uint, string>(16);
+
+        /// <summary>
+        /// LA5 (tracker #164): the runway length the landing state should ask for instead of the take-off distance of the type; NaN = vanilla's.
+        /// </summary>
+        /// <param name="chosen">On final: the runway it flies to. Null while it looks for an airbase.</param>
+        public static float LandingLength(Aircraft aircraft, AircraftParameters ap, Airbase.Runway chosen)
+        {
+            if (!AirfieldConfig.ShortRunwaysOn || aircraft == null || aircraft.disabled || ap == null || ap.verticalLanding
+                || BotRegistry.Get(aircraft) == null)
+            {
+                return float.NaN;
+            }
+            Logistics.LogisticsDirector.HeloTask task = Logistics.LogisticsDirector.TaskOf(aircraft);
+            if (task != null && task.Land && !task.Delivered)
+            {
+                return float.NaN; // TransportLandingPatches
+            }
+            float speed = Mathf.Sqrt(aircraft.GetMass() / aircraft.definition.aircraftInfo.maxWeight) * ap.landingSpeed;
+            float need = LandingRun.Required(speed, ap.takeoffDistance, aircraft.maxRadius);
+            if (need >= ap.takeoffDistance)
+            {
+                return float.NaN;
+            }
+            return chosen != null ? LandingRun.OnFinal(need, chosen.Length) : need;
+        }
+
+        /// <summary>Traces an airbase that vanilla would have passed by.</summary>
+        public static void TraceShortRunway(Aircraft aircraft, Airbase airbase, Airbase.Runway runway, float vanillaLength, float need)
+        {
+            if (aircraft == null || airbase == null || runway == null || runway.Length > vanillaLength)
+            {
+                return;
+            }
+            uint id = aircraft.persistentID.Id;
+            string name = NameOf(airbase);
+            BotState bot = BotRegistry.Get(aircraft);
+            if (bot == null || (ShortRunwayTraced.TryGetValue(id, out string last) && last == name))
+            {
+                return;
+            }
+            ShortRunwayTraced[id] = name;
+            var e = TraceEvent.Of(Subsystem.Core, TraceKind.Fix);
+            e.A = "short_runway";
+            e.B = name + " " + runway.Length.ToString("0") + " m, needs " + need.ToString("0") + ", game " + vanillaLength.ToString("0");
+            TraceLog.Emit(ref e, bot);
+        }
+
+        private static string NameOf(Airbase airbase)
+        {
+            return airbase.SavedAirbase != null && !string.IsNullOrEmpty(airbase.SavedAirbase.UniqueName) ? airbase.SavedAirbase.UniqueName : airbase.name;
+        }
+
         public static void OnLeaveLanding(Aircraft aircraft)
         {
             if (aircraft != null)
@@ -1111,6 +1189,7 @@ namespace Nucleus.AI.Airfield
                 BotState bot = BotRegistry.Get(aircraft);
                 if (bot != null)
                 {
+                    EndRollout(bot, aircraft, null);
                     bot.FlareTaken = false;
                     bot.Approach.Restart();
                 }
@@ -1179,7 +1258,15 @@ namespace Nucleus.AI.Airfield
             e.B = reason.ToString().ToLowerInvariant();
             TraceLog.Emit(ref e, bot);
             AbortArg[0] = Enum.ToObject(LandingModeField.FieldType, ModeAbortingLanding);
-            SwitchLandingModeMethod.Invoke(state, AbortArg);
+            _ownAbort = true;
+            try
+            {
+                SwitchLandingModeMethod.Invoke(state, AbortArg);
+            }
+            finally
+            {
+                _ownAbort = false;
+            }
         }
 
         /// <summary>
@@ -1227,6 +1314,117 @@ namespace Nucleus.AI.Airfield
             float distance = Mathf.Sqrt(aim.x * aim.x + aim.z * aim.z);
             float tweak = FlareLaw.Correction(aircraft.radarAlt, vy, aircraft.speed, aim.y, distance);
             flareTweak = tweak == 0f ? 0.001f : tweak; // 0 = vanilla sets its own start value
+        }
+
+        private const float RolloutAimMeters = 100f;
+        private const float SlopeLookMeters = 60f;
+        /// <summary>Beyond the end of the runway the ground may fall away.</summary>
+        private const float MaxLocalSlope = 0.04f;
+
+        /// <summary>LA4: before a tick of the landing roll. Sets <see cref="ActiveRolloutRise"/> (<see cref="RolloutAim"/>) for vanilla's aim point.</summary>
+        public static void TickRollout(AIPilotLandingState state, Aircraft aircraft, Airbase.Runway.RunwayUsage usage)
+        {
+            ActiveRolloutRise = float.NaN;
+            BotState bot = BotRegistry.Get(aircraft);
+            if (bot == null || aircraft.disabled || aircraft.rb == null)
+            {
+                return;
+            }
+            int mode = LandingModeOf(state);
+            if (mode != ModeTouchedDown)
+            {
+                if (bot.Rollout.Started)
+                {
+                    EndRollout(bot, aircraft, mode == ModeAbortingLanding ? "aborted" : "left");
+                }
+                return;
+            }
+            AircraftParameters ap = aircraft.GetAircraftParameters();
+            if (ap == null || ap.verticalLanding || usage.Runway == null || usage.Runway.Start == null || usage.Runway.End == null
+                || usage.Runway.Arrestor || usage.Runway.GetVelocity().sqrMagnitude > 0.25f)
+            {
+                return;
+            }
+            if (!bot.Rollout.Started)
+            {
+                bot.LandingLegs = LegsOf(aircraft);
+            }
+            float slope = SlopeAhead(aircraft, usage);
+            Vector3 v = aircraft.rb.linearVelocity;
+            float ground = Mathf.Sqrt(v.x * v.x + v.z * v.z);
+            bot.Rollout.Update(Time.timeSinceLevelLoad, aircraft.radarAlt, v.y - slope * ground);
+            if (AirfieldConfig.RolloutFixOn)
+            {
+                ActiveRolloutRise = RolloutAim.Rise(aircraft.radarAlt, v.y, ground, slope, RolloutAimMeters);
+            }
+        }
+
+        /// <summary>LA4: after vanilla's tick: no brakes while the wheels are off the ground.</summary>
+        public static void LimitRolloutBrake(BotState bot, ControlInputs inputs)
+        {
+            if (inputs != null && !float.IsNaN(ActiveRolloutRise) && bot.Rollout.Started)
+            {
+                inputs.brake = Mathf.Min(inputs.brake, bot.Rollout.Brake(Time.timeSinceLevelLoad));
+            }
+        }
+
+        /// <summary>Rise of the ground per metre from here to 60 m ahead; without ground there, that of the whole runway.</summary>
+        private static float SlopeAhead(Aircraft aircraft, Airbase.Runway.RunwayUsage usage)
+        {
+            Vector3 dir = usage.GetDirection();
+            float rise = dir.y;
+            dir.y = 0f;
+            float length = Mathf.Max(1f, dir.magnitude);
+            dir /= length;
+            GlobalPosition self = aircraft.GlobalPosition();
+            float here = QuickTakeoff.Ground(self, self.y, out _);
+            float ahead = QuickTakeoff.Ground(self + dir * SlopeLookMeters, self.y, out _);
+            float whole = rise / length;
+            return float.IsNaN(here) || float.IsNaN(ahead) ? whole
+                : Mathf.Clamp((ahead - here) / SlopeLookMeters, whole - MaxLocalSlope, whole + MaxLocalSlope);
+        }
+
+        public static int LegsOf(Aircraft aircraft) => aircraft.GetComponentsInChildren<LandingGear>().Length;
+
+        private static void EndRollout(BotState bot, Aircraft aircraft, string end)
+        {
+            Rollout r = bot.Rollout;
+            if (!r.Started)
+            {
+                return;
+            }
+            if (end == null)
+            {
+                LogisticsDirector.HeloTask task = LogisticsDirector.TaskOf(aircraft);
+                end = bot.QuickStopped ? "quick" : task != null && task.Stranded ? "stranded" : aircraft.speed < 1f ? "stopped" : "taxi";
+            }
+            var e = TraceEvent.Of(Subsystem.Core, TraceKind.Rollout);
+            e.A = end;
+            e.I0 = bot.LandingLegs;
+            e.I1 = LegsOf(aircraft);
+            e.F0 = (float)r.AirSeconds;
+            e.F1 = r.MaxHeight;
+            e.F2 = r.HardestSink;
+            e.F3 = aircraft.speed;
+            e.F4 = aircraft.partDamageTracker != null ? aircraft.partDamageTracker.GetDetachedRatio() : float.NaN;
+            TraceLog.Emit(ref e, bot);
+            r.Restart();
+        }
+
+        /// <summary>
+        /// LR16: a plane that came to unload and stands still on its landing roll, for example on a broken leg, changes to the taxi state, where
+        /// it unloads. Vanilla sends the crew out 10 s after the touchdown, with the cargo aboard. True = the state has changed.
+        /// </summary>
+        public static bool TickStranded(AIPilotLandingState state, Pilot pilot, Aircraft aircraft)
+        {
+            if (pilot == null || aircraft == null || aircraft.disabled || aircraft.speed >= 1f || aircraft.radarAlt > RolloutAim.AirborneHeight + 2f
+                || LandingModeOf(state) != ModeTouchedDown || BotRegistry.Get(aircraft) == null || !LogisticsDirector.TryStrand(aircraft))
+            {
+                return false;
+            }
+            pilot.AITaxiState = pilot.AITaxiState ?? new AIPilotTaxiState();
+            pilot.SwitchState(pilot.AITaxiState);
+            return true;
         }
 
         private static float RollOf(Aircraft aircraft)
@@ -1317,6 +1515,54 @@ namespace Nucleus.AI.Airfield
                 case ModeAbortingLanding: return "aborting";
                 default: return "unknown";
             }
+        }
+
+        /// <summary>The approach check of the mod aborts right now: that one stands.</summary>
+        private static bool _ownAbort;
+
+        /// <summary>
+        /// QL1 (tracker #133): vanilla goes around behind a plane on the runway by distance and closing speed alone. The approach goes on when all
+        /// that made it do so are bots on their way to the grass that will be off the runway in time. Vanilla asks again every 2 s.
+        /// </summary>
+        public static bool KeepsApproach(AIPilotLandingState state, object newMode, Aircraft aircraft, Airbase.Runway.RunwayUsage usage,
+            float landingSpeed)
+        {
+            if (_ownAbort || !AirfieldConfig.QuickLandingOn || newMode == null || aircraft == null || aircraft.rb == null || usage.Runway == null
+                || Convert.ToInt32(newMode) != ModeAbortingLanding || LandingModeOf(state) != ModeStabilizedApproach)
+            {
+                return false;
+            }
+            List<Aircraft> landing = LandingListRef != null ? LandingListRef(usage.Runway) : null;
+            Aircraft leaving = null;
+            for (int i = 0; landing != null && i < landing.Count; i++)
+            {
+                Aircraft other = landing[i];
+                if (other == null || other == aircraft || other.rb == null)
+                {
+                    continue;
+                }
+                Vector3 to = other.transform.position - aircraft.transform.position;
+                if (Vector3.Dot(to, aircraft.transform.forward) < 0f
+                    || (aircraft.rb.linearVelocity - other.rb.linearVelocity).magnitude <= (to.magnitude - 200f) * 0.1f)
+                {
+                    continue; // not one that vanilla goes around for
+                }
+                if (!LandingGap.Keeps(QuickLanding.ClearIn(other), to.magnitude, aircraft.speed, landingSpeed))
+                {
+                    return false;
+                }
+                leaving = other;
+            }
+            if (leaving == null)
+            {
+                return false;
+            }
+            var e = TraceEvent.Of(Subsystem.Core, TraceKind.Fix);
+            e.A = "landing_kept";
+            e.B = "behind #" + leaving.persistentID.Id + " clear in " + QuickLanding.ClearIn(leaving).ToString("0.0") + " s, "
+                + Vector3.Distance(leaving.transform.position, aircraft.transform.position).ToString("0") + " m";
+            TraceLog.Emit(ref e, BotRegistry.Get(aircraft));
+            return true;
         }
 
         private const int ModeStabilizedApproach = 2;

@@ -114,6 +114,7 @@ namespace Nucleus.Core
 
         // 0.20.5+: live RiskMap heatmap overlay on the M-key DynamicMap.
         public static ConfigEntry<bool> OverlayEnabled;
+        public static ConfigEntry<bool> OverlayAutoBand;
         public static ConfigEntry<int> OverlayBand;
         public static ConfigEntry<RiskOverlayLayer> OverlayLayer;
         public static ConfigEntry<bool> OverlayShowAircraft;
@@ -190,11 +191,11 @@ namespace Nucleus.Core
                 new ConfigDescription("Airborne-radar Detection layer EMA decay per cycle after an emitter departs, turns off, or is jammed (immediate attack when active).",
                     new AcceptableValueRange<float>(0f, 0.95f)));
             StealthRcs = cfg.Bind(threats, "StealthRcs", true,
-                "0.20.7: scale radar SAM detection/engagement radii individually per aircraft using Nuclear Option's live Unit.RCS^0.25 law (IR SAMs and guns stay 100 %).");
+                "A radar SAM counts for a stealth aircraft only where its own radar sees it, by the game's live Unit.RCS^0.25 law (IR SAMs and guns stay 100 %).");
             StealthRefRcs = cfg.Bind(threats, "StealthRefRcs", 1.0f,
                 new ConfigDescription("Reference RCS (m²) of a non-stealth fighter (rcsFactor = 1.0).", new AcceptableValueRange<float>(0.1f, 20f)));
             StealthMinFactor = cfg.Bind(threats, "StealthMinFactor", 0.18f,
-                new ConfigDescription("Minimum radar SAM range multiplier for very low-RCS stealth aircraft (0.18 matches 0.001^0.25 for Vortex and 0.0025^0.25 = 0.224 for Alkyon).", new AcceptableValueRange<float>(0.1f, 1f)));
+                new ConfigDescription("SAMs whose radar is not known: minimum range multiplier for very low-RCS stealth aircraft (0.18 matches 0.001^0.25 for Vortex and 0.0025^0.25 = 0.224 for Alkyon).", new AcceptableValueRange<float>(0.1f, 1f)));
             StealthDetectionRisk = cfg.Bind(threats, "StealthDetectionRisk", 0.22f,
                 new ConfigDescription("Ambient radar-detection risk floor for ultra-stealth aircraft when detected by enemy surface/airborne radars so A* routes around radar domes and hugs terrain shadows without blocking targets.", new AcceptableValueRange<float>(0.03f, 0.40f)));
             JammedRiskFactor = cfg.Bind(threats, "JammedRiskFactor", 0.10f,
@@ -328,8 +329,10 @@ namespace Nucleus.Core
             const string ov = "RiskMap.Overlay";
             OverlayEnabled = cfg.Bind(ov, "Enabled", true,
                 "0.20.5: draw the active faction's RiskMap heatmap on top of the M-key tactical map (debug). Applies live.");
+            OverlayAutoBand = cfg.Bind(ov, "AutoBand", true,
+                "Draw the altitude band of the selected bot: the one its route is planned in, or the one it is in when it flies no route. Without a selected bot of the shown faction, Band is drawn.");
             OverlayBand = cfg.Bind(ov, "Band", 0,
-                new ConfigDescription("Altitude band drawn on the map (radar altitude / AGL): 0 = Nap (< 45 m), 1 = Low (45–304 m), 2 = Mask (304–609 m), 3 = General (609–14630 m), 4 = VeryHigh (>= 14630 m / 48kft).",
+                new ConfigDescription("Altitude band drawn on the map when AutoBand is off or has no bot to follow (radar altitude / AGL): 0 = Nap (< 45 m), 1 = Low (45–304 m), 2 = Mask (304–609 m), 3 = General (609–14630 m), 4 = VeryHigh (>= 14630 m / 48kft).",
                     new AcceptableValueRange<int>(0, RiskBands.Count - 1)));
             OverlayLayer = cfg.Bind(ov, "Layer", RiskOverlayLayer.Combined,
                 "Layer drawn on the M-key map: Combined (Detection-gated AD + Aircraft), Engagement (raw AD + Aircraft weapon zones), or Detection (surface + airborne radar coverage).");
@@ -344,12 +347,14 @@ namespace Nucleus.Core
             KeyOverlayToggle = cfg.Bind(ov, "ToggleKey", new KeyboardShortcut(UnityEngine.KeyCode.M, UnityEngine.KeyCode.LeftControl, UnityEngine.KeyCode.LeftShift),
                 "Toggle the RiskMap overlay on the M-key tactical map.");
             KeyOverlayBand = cfg.Bind(ov, "CycleBandKey", new KeyboardShortcut(UnityEngine.KeyCode.V, UnityEngine.KeyCode.LeftControl, UnityEngine.KeyCode.LeftShift),
-                "Cycle the RiskMap overlay altitude band (Nap -> Low -> Mask -> General -> VeryHigh).");
+                "Cycle the RiskMap overlay altitude band (Auto -> Nap -> Low -> Mask -> General -> VeryHigh).");
             KeyOverlayLayer = cfg.Bind(ov, "CycleLayerKey", new KeyboardShortcut(UnityEngine.KeyCode.L, UnityEngine.KeyCode.LeftControl, UnityEngine.KeyCode.LeftShift),
                 "Cycle the RiskMap overlay layer (Combined -> Engagement -> Detection).");
         }
 
         public static bool OverlayOn => On && OverlayEnabled != null && OverlayEnabled.Value;
+
+        public static bool OverlayFollowsBand => OverlayAutoBand != null && OverlayAutoBand.Value;
 
         public static bool OverlayHidesAircraft => OverlayShowAircraft != null && !OverlayShowAircraft.Value;
 

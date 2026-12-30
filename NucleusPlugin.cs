@@ -188,7 +188,9 @@ namespace Nucleus
             AI.Brain.RadarDefence.Reset();
             CnoEvilCompat.ResetScene();
             ImprovedAiCompat.ResetScene();
+            HydraCompat.ResetScene();
             PatchGuard.Reset();
+            Patches.PhysicsGuard.Reset();
             ModLog.ResetScene();
             UnityLogCapture.ResetScene();
             Perf.Reset();

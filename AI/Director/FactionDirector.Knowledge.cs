@@ -79,6 +79,8 @@ namespace Nucleus.AI.Director
                         Pos = xz,
                         VelX = av.x,
                         VelZ = av.z,
+                        Altitude = p.y,
+                        TrackAge = Time.timeSinceLevelLoad - info.lastSpottedTime,
                         IsHeavyOrBomber = isHeavy,
                         IsAwacs = isAwacs,
                         Hvt = EnemyHvtKind(ac, isAwacs, value),

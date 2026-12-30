@@ -101,6 +101,66 @@ namespace Nucleus.Tests
             Assert.Equal(first, st.Agl, 1); // it sees: enough
         }
 
+        /// <summary>HT3: on a slope the needed height swings around the 160 m limit from cell to cell; the helicopter keeps its choice.</summary>
+        [Fact]
+        public void AClimbIsNotDroppedWhenTheNeededHeightSwingsAroundTheLimit()
+        {
+            TerrainGrid g = Ridge(131f);
+            Assert.InRange(Need(g, -600), 140f, 160f);
+            Assert.InRange(Need(g, -1000), 165f, 200f);
+            HeloSightState st = default;
+            float ralt = 45f;
+            for (int t = 0; t < 20; t++)
+            {
+                HeloSight.Step(g, Look(t % 4 < 2 ? -600 : -1000, ralt, now: t), ref st);
+                Assert.Equal(HeloSightKind.Climb, st.Kind);
+                ralt = Math.Min(st.Agl, ralt + 6f);
+            }
+        }
+
+        [Fact]
+        public void HoldsTheHeightFromWhichItSeesTheTarget()
+        {
+            TerrainGrid g = Ridge(131f);
+            float need = Need(g, -1000);
+            HeloSightState st = default;
+            HeloSight.Step(g, Look(-1000, 212f, los: true), ref st);
+            Assert.Equal(HeloSightKind.Climb, st.Kind);
+            Assert.InRange(st.Agl, need - 1f, HeloSight.HoldMaxMeters);
+        }
+
+        [Fact]
+        public void AMoveIsNotDroppedAtOneHandyCell()
+        {
+            TerrainGrid g = Ridge(131f);
+            Assert.InRange(Need(g, -600), 140f, 160f);
+            var st = new HeloSightState { TargetId = 7, Kind = HeloSightKind.Move, X = -600, Z = 2000 };
+            HeloSight.Step(g, Look(-600), ref st);
+            Assert.Equal(HeloSightKind.Move, st.Kind);
+            Assert.Equal(2000, st.Z, 0);
+        }
+
+        [Fact]
+        public void AtItsPlaceItClimbsAlsoAboveTheNormalLimit()
+        {
+            TerrainGrid g = Ridge(131f);
+            Assert.InRange(Need(g, -1000), 165f, 200f);
+            var st = new HeloSightState { TargetId = 7, Kind = HeloSightKind.Move, X = -800, Z = 0 };
+            HeloSight.Step(g, Look(-1000), ref st);
+            Assert.Equal(HeloSightKind.Climb, st.Kind);
+            Assert.Equal(Need(g, -1000), st.Agl, 0);
+        }
+
+        [Fact]
+        public void AFreshPopUpStillStopsAtTheNormalLimit()
+        {
+            HeloSightState st = default;
+            HeloSight.Step(Ridge(131f), Look(-1000), ref st);
+            Assert.Equal(HeloSightKind.Move, st.Kind);
+        }
+
+        private static float Need(TerrainGrid g, float x) => HeloSight.SightAgl(g, 3000, 52f, 0, x, 0);
+
         [Fact]
         public void AnotherTargetStartsAnew()
         {

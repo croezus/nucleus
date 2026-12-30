@@ -453,7 +453,8 @@ namespace Nucleus.Tests
 
             TraceSchema roles = TraceSchema.For(TraceKind.DirRoles);
             Assert.Equal("dir_roles", roles.Event);
-            Assert.Equal(10, roles.F.Length);
+            Assert.Equal(11, roles.F.Length);
+            Assert.Equal("volley", roles.F[10]);
             Assert.NotNull(roles.I1);
 
             // N-52: the order RiskRoutes.Fill writes.

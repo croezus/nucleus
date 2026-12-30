@@ -32,6 +32,7 @@ namespace Nucleus.Core
         public static ConfigEntry<bool> VanillaHeloRiskRouting;
         public static ConfigEntry<bool> OwnAirbasePadDrop;
         public static ConfigEntry<float> MinAirdropAltMeters;
+        public static ConfigEntry<bool> EmergencyDrop;
         public static ConfigEntry<bool> TransportLanding;
         public static ConfigEntry<bool> AirbaseArtillery;
         public static ConfigEntry<bool> AirbaseCapture;
@@ -112,10 +113,14 @@ namespace Nucleus.Core
                 "Unload transport helicopters directly on their spawn pad without taking off when serving their own airbase.");
             MinAirdropAltMeters = cfg.Bind(s, "MinAirdropAltMeters", 140f,
                 new ConfigDescription("Minimum radar altitude (m AGL) required before AI transports release parachute cargo.", new AcceptableValueRange<float>(80f, 300f)));
+            EmergencyDrop = cfg.Bind(s, "EmergencyDrop", true,
+                "A transport that is about to be lost drops its vehicles on parachutes first: badly damaged over any land, under a missile only within 5 km of the "
+                + "target. The crew ejects after that, 20 s later at most.");
             AirbaseArtillery = cfg.Bind(s, "AirbaseArtillery", true,
                 "One artillery vehicle (MLRS, howitzer) for each safe own airbase with a known enemy ground target in range.");
             AirbaseCapture = cfg.Bind(s, "AirbaseCapture", true,
-                "Take weakly held enemy or neutral airbases within 40 km while the faction is on the offensive: infantry (UH-90 Ibis) lands, "
+                "Take weakly held enemy or neutral airbases within 40 km while the faction is on the offensive, and undefended ones within 25 km "
+                + "also when it is neither attacking nor defending: infantry (UH-90 Ibis) lands, "
                 + "vehicles (VL-49 Tarantula) come down on parachutes. Distance and stock decide which of them flies.");
             TransportLanding = cfg.Bind(s, "TransportLanding", true,
                 "Transport planes (C-75 Mercator) land at own airbases with a runway and unload vehicles without parachutes over the ramp. Off = airdrops only.");

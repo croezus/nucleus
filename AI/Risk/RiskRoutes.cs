@@ -93,6 +93,8 @@ namespace Nucleus.AI.Risk
         public double BlockedSince = double.NaN;
         /// <summary>Last <see cref="RiskRoutes.Follow"/> call: after a break the blocked time starts again.</summary>
         public double FollowedAt = double.NegativeInfinity;
+        /// <summary>When the bot last asked for its way outside the terminal radius (<see cref="RiskRoutes.ViewBandOf"/>).</summary>
+        public double SteeredAt = double.NegativeInfinity;
         /// <summary>The ground target given up because its way stayed closed, and until when it is not chosen again.</summary>
         public uint GivenUpTarget;
         public double GivenUpUntil = double.NegativeInfinity;
@@ -109,6 +111,7 @@ namespace Nucleus.AI.Risk
             PlanStamp = double.NegativeInfinity;
             BlockedSince = double.NaN;
             FollowedAt = double.NegativeInfinity;
+            SteeredAt = double.NegativeInfinity;
             GivenUpTarget = 0;
             GivenUpUntil = double.NegativeInfinity;
             HoldAt = double.NegativeInfinity;
@@ -255,6 +258,17 @@ namespace Nucleus.AI.Risk
                 return RiskConfig.Bands.Of(aircraft.radarAlt);
             }
             return CanNap(bot, aircraft) ? RiskBands.Nap : RiskBands.Low;
+        }
+
+        /// <summary>
+        /// The band the risk map picture shows for this bot: that of its route while it flies one (also while it still climbs or
+        /// descends to it), else the one it is in. The order of an old plan outlives the route, so it does not count in a fight.
+        /// </summary>
+        public static int ViewBandOf(BotState bot, Aircraft aircraft)
+        {
+            double age = Time.timeSinceLevelLoad - bot.Route.SteeredAt;
+            return RiskConfig.RoutingOn && age >= 0.0 && age <= FollowGapSeconds
+                ? BandOf(bot, aircraft) : RiskConfig.Bands.Of(aircraft.radarAlt);
         }
 
         /// <summary>Whether the band of <see cref="BandOf"/> is an altitude order to this aircraft.</summary>
@@ -438,6 +452,8 @@ namespace Nucleus.AI.Risk
                 Target = target,
                 TargetMsl = Terrain.TerrainMap.GroundAt(target.X, target.Z) + 5f,
                 WeaponRange = range,
+                CloseRange = Pure.Tactics.AgLaunchRange.AradCloseMeters(BrainConfig.AradCloseRange.Value,
+                    UnitRegistry.TryGetUnit(new PersistentID { Id = targetId }, out Unit radar) ? Director.TargetGate.SurfaceAdRange(radar) : 0f),
                 GeneralRef = RiskConfig.GeneralRef.Value,
                 GeneralTop = RiskConfig.GeneralTop.Value,
                 CeilingMsl = flameout > 1000f ? flameout - AltBandPolicy.DefaultFlameoutMarginMeters : RiskConfig.GeneralTop.Value,
@@ -870,6 +886,7 @@ namespace Nucleus.AI.Risk
                 }
                 return false;
             }
+            r.SteeredAt = Time.timeSinceLevelLoad;
             int band = BandOf(bot, aircraft);
             bool planned = EnsurePlan(bot, aircraft, grid, self, g, band, terminalRadius, user);
             if (!r.Active || (!planned && !OldRouteServes(r, g, user)))
@@ -1167,6 +1184,7 @@ namespace Nucleus.AI.Risk
                 r.ReplanNow = true;
                 return false;
             }
+            r.SteeredAt = now;
             int band = BandOf(bot, aircraft);
             if (!EnsurePlan(bot, aircraft, grid, self, g, band, terminalRadius, user))
             {

@@ -92,6 +92,40 @@ namespace Nucleus.Tests
             Assert.Equal(new HashSet<int> { Vortex, Revoker }, picked);
         }
 
+        /// <summary>BL3: the type with jammer and more missiles is the best for SEAD until this match shows that it only gets shot down.</summary>
+        [Theory]
+        [InlineData(0, true, Vortex)]
+        [InlineData(4, true, Revoker)]
+        [InlineData(4, false, Vortex)] // nobody else can do it: it flies all the same
+        public void SeadTypeThatOnlyGetsShotDown_LeavesItToTheOther(int lost, bool otherThere, int expected)
+        {
+            EconomyContext eco = Money(BudgetPosture.Flush, 13f);
+            eco.Losses = new LossStats();
+            for (int i = 0; i < lost; i++)
+            {
+                eco.Losses.OnRole(MissionType.None, MissionType.Sead, "jammer");
+                eco.Losses.OnLost(MissionType.Sead, "jammer", 150f);
+            }
+            SortieOption strong = Sead(Vortex, "jammer", 6, true);
+            SortieOption plain = Sead(Revoker, "plain", 4, false);
+            var demand = new SortieDemand { RequestId = 1, Role = MissionType.Sead, Count = 1, Target = new XZ(40000, 0), Priority = 60f, TargetValue = 60f, EstimatedLossProb = 0.2f };
+            LoadoutTuning lt = LoadoutTuning.Default;
+            lt.TopAirframeBand = 0.9f;
+            SortieOption[] options = otherThere ? new[] { strong, plain } : new[] { strong };
+            Assert.True(SortieChoice.Choose(new[] { demand }, options, 50000f, out _, out int o, out _, out _, RoleTuning.Default, null, 0.0, lt, economy: eco));
+            Assert.Equal(expected, options[o].Type);
+        }
+
+        private static SortieOption Sead(int type, string name, int arads, bool jammer) => new SortieOption
+        {
+            Type = type,
+            Loadout = type,
+            TypeName = name,
+            Cap = new Capability { ArmStores = arads, ArmRange = 60000f, Jammer = jammer },
+            UsesDirectorOwnedHull = true,
+            Cost = new SortieCost { HullPurchaseCost = 90f, HullReplacementValue = 90f, LoadoutCost = 5f },
+        };
+
         [Fact]
         public void TypeThatCannotBeBought_DoesNotRaiseTheBar()
         {

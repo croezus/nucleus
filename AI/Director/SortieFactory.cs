@@ -53,6 +53,7 @@ namespace Nucleus.AI.Director
             public bool Stratobomb;
             /// <summary>Carries a strong laser against Piledrivers.</summary>
             public bool BmdLaser;
+            public bool AttackHelo;
             public XZ AirbasePos;
             public Loadout Loadout;
             public uint AircraftId;
@@ -167,6 +168,7 @@ namespace Nucleus.AI.Director
             LastVanillaTrace.Clear();
             LastCaps.Clear();
             LastFullTrace.Clear();
+            LastHeloWait.Clear();
             DirectedIds.Clear();
             RecentWeapons.Clear();
             DecisionsByHq.Clear();
@@ -517,9 +519,13 @@ namespace Nucleus.AI.Director
             }
         }
 
-        /// <summary>Needs a taxiway and a runway: neither a helicopter nor a tiltwing.</summary>
+        /// <summary>Needs a taxiway and a runway: neither a helicopter nor a tiltwing, nor a drone that rockets lift from its hangar (HY1).</summary>
         internal static bool NeedsRunway(AircraftDefinition def)
         {
+            if (HydraCompat.RocketLaunched(def))
+            {
+                return false;
+            }
             AirframeClass cls = Classify(def);
             return cls == AirframeClass.Plane || cls == AirframeClass.DualRolePlane || cls == AirframeClass.TransportPlane;
         }
@@ -537,10 +543,7 @@ namespace Nucleus.AI.Director
             {
                 return true;
             }
-            if (!NeedsRunway(def))
-            {
-                return true;
-            }
+            bool needsRunway = NeedsRunway(def);
             float longest = 0f;
             bool skiJump = false;
             if (airbase.runways != null)
@@ -554,7 +557,7 @@ namespace Nucleus.AI.Director
                     }
                 }
             }
-            return !Pure.Airfield.TakeoffDirection.DeckTooShort(longest, skiJump, MinDeckRunMeters);
+            return Pure.Airfield.TakeoffDirection.CanLeaveDeck(needsRunway, longest, skiJump, MinDeckRunMeters);
         }
 
         /// <summary>0.35: true when <paramref name="def"/> is an unmanned UCAV (<c>Pilot.Category.Mechanical</c>, e.g. Q-4D Hammerhead).</summary>
@@ -996,7 +999,15 @@ namespace Nucleus.AI.Director
                     for (int a = 0; a < DeployBases.Count; a++)
                     {
                         Airbase ab = DeployBases[a];
-                        if (!CanLaunchFrom(ab, def) || (closeCasOnly && !HasCloseCas(ab)))
+                        if (!CanLaunchFrom(ab, def))
+                        {
+                            continue;
+                        }
+                        if (IsAttackHelo(def) && CanOfferCombatHelo(hq))
+                        {
+                            AddHeloRisks(hq, AirbasePos(ab));
+                        }
+                        if (closeCasOnly && !HasCloseCas(ab))
                         {
                             continue;
                         }

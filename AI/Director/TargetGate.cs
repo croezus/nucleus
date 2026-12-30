@@ -306,6 +306,11 @@ namespace Nucleus.AI.Director
                         continue;
                     }
                     bool surface = !c.IsAir && !c.IsMissile;
+                    if (surface && useAgShotPk && c.GunRange > 0f && wi.glideBomb && Pure.Tactics.AgShotPk.GlideBombRefused(
+                        CapabilityReader.Facts(wi, station.Ammo).IsLightGlideBomb, true, c.Unit is Ship))
+                    {
+                        continue;
+                    }
                     if (surface && ingress && !OpportunityPolicy.AnswerAirDefence(FiredAtUs(bot, c.Id), true, c.Range, maxRange,
                         Vector3.Angle(aircraft.transform.forward, c.Pos - self), wi.gun, wi.effectiveness.antiRadar >= Capability.ArmMinAntiRadar, selfCap.AgStores))
                     {
@@ -1025,7 +1030,8 @@ namespace Nucleus.AI.Director
             return def != null && (def.roleIdentity.antiAir >= 0.35f || def.typeIdentity.radar > 0f);
         }
 
-        private static float SurfaceAdRange(Unit unit)
+        /// <summary>Reach of a surface unit's own air defence (missiles, guns, laser), m; 0 = none.</summary>
+        internal static float SurfaceAdRange(Unit unit)
         {
             if (unit == null)
             {

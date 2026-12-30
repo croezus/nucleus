@@ -253,6 +253,10 @@ namespace Nucleus.AI.Director
             for (int d = 0; d < Work.Count; d++)
             {
                 SortieDemand wd = Work[d];
+                if (cls == AirframeClass.CombatHelo && HeloCasPolicy.Judge(in wd, pos, CloseCasRange) == CloseCas.Close)
+                {
+                    wd = HeloCasPolicy.AsSeenBy(in wd, pos); // armed for the target, not for a SAM that does not see it
+                }
                 MissionType role = wd.LaserBmd ? MissionType.Awacs : wd.Role;
                 StrikeKind kind = wd.Kind;
                 bool isStratobomb = role == MissionType.Strike && wd.Stratobomb;
@@ -633,6 +637,16 @@ namespace Nucleus.AI.Director
             int aaReserveSet = role == MissionType.Strike && archetype != LoadoutArchetype.Stratobomb
                 ? FindStrikeSelfDefAaSet(sets, ab, hq, preserveStealth)
                 : -1;
+            var rules = new MountRules
+            {
+                Role = role, Kind = kind, Archetype = archetype, AllowNuclear = allowNuclear, Kinematics = lt.KinematicsPreference,
+                LaserOption = hasLaserOption, CapacitorOption = hasCapacitorOption, RadomePowerDrawKw = maxRadomePowerDrawKw,
+                PreserveStealth = preserveStealth, SeadExternalArmOnly = seadExternalArmOnly, ExternalSeadJammer = allowExternalSeadJammer,
+                StealthMax = stealthMax, CapacitorKj = capacitorOptionKj,
+            };
+            // Helicopters keep the order of the sets: the cannon of the Tarantula has the first claim on its bay.
+            bool[] leaveEmpty = role == MissionType.Strike && archetype != LoadoutArchetype.Stratobomb && !carrier.IsHelo
+                ? BlockedByBetterBays(sets, ab, hq, in rules, in target, in carrier, in eco) : null;
             for (int i = 0; i < setCount; i++)
             {
                 HardpointSet set = sets[i];
@@ -664,7 +678,7 @@ namespace Nucleus.AI.Director
                         setIsCargoBay[i], setHasAwacsCore[i], setHasPowerModule[i],
                         precludesCoreOrPower, precludedPowerCount);
                 }
-                if (!leaveEmptyForAwacs && !Precluded(sets, loadout, i))
+                if (!leaveEmptyForAwacs && !(leaveEmpty != null && leaveEmpty[i]) && !Precluded(sets, loadout, i))
                 {
                     List<WeaponMount> legal = LegalAt(set, ab, hq);
                     MountScores.Clear();
@@ -677,74 +691,21 @@ namespace Nucleus.AI.Director
                     for (int k = 0; k < legal.Count; k++)
                     {
                         WeaponMount m = legal[k];
-                        float score = 0f;
-                        float rawScore = 0f;
-                        WeaponFacts f = default;
-                        bool hasFacts = false;
-                        bool isRadome = false;
-                        bool isEcmPod = false;
-                        if (m != null && !m.Cargo && !m.Troops && !m.slingloadHook
-                            && (m.info == null || !m.info.mountedUnit))
+                        MountRating r = Rate(m, set, in rules, in target, in carrier, in current, in eco, i == aaReserveSet && current.AaStores == 0);
+                        float score = r.Score;
+                        if (score > 0f && !r.IsEcmPod && !string.IsNullOrEmpty(penalizedWeapon) && m.info != null
+                            && string.Equals(WeaponKey(m), penalizedWeapon, StringComparison.Ordinal))
                         {
-                            var cap = default(Capability);
-                            if (m.radar)
-                            {
-                                cap.Radome = true;
-                                cap.RadarPowerDrawKw = CapabilityReader.ReadRadarPowerDraw(m);
-                                isRadome = true;
-                            }
-                            if (m.countermeasure)
-                            {
-                                int mult = set.hardpoints != null && set.hardpoints.Count > 0 ? set.hardpoints.Count : 1;
-                                cap.DefensiveEcm = true;
-                                cap.DefensiveEcmCount = 1;
-                                CapabilityReader.ReadCapacitor(m, out float capKj, out float genPwr);
-                                cap.ExtraCapacitanceKj = capKj * mult;
-                                cap.ExtraGenPower = genPwr * mult;
-                                isEcmPod = true;
-                            }
-                            if (m.info != null)
-                            {
-                                bool nuclearOk = allowNuclear && archetype == LoadoutArchetype.Stratobomb && m.missileBay;
-                                if ((!m.info.nuclear || nuclearOk) && !CapabilityReader.IsReconUtility(m.info))
-                                {
-                                    float extRcs = CapabilityReader.ExternalMountRcs(m, set);
-                                    bool extGun = CapabilityReader.IsExternalGunpod(m, set);
-                                    f = CapabilityReader.Facts(m.info, m.ammo * Math.Max(1, set.hardpoints.Count), extRcs, m.missileBay, extGun);
-                                    cap.Add(in f);
-                                    // Piledrivers only with money to spare.
-                                    hasFacts = !f.Ballistic || !eco.Enabled || eco.Posture == BudgetPosture.Flush;
-                                }
-                            }
-                            if (hasFacts || isRadome || isEcmPod)
-                            {
-                                bool reserveAa = i == aaReserveSet && current.AaStores == 0;
-                                bool keepStealthSlot = preserveStealth || (seadExternalArmOnly && cap.ArmStores == 0);
-                                score = LoadoutEvaluator.ScoreMount(in f, in cap, role, kind, in target, in carrier, in current, archetype,
-                                    lt.KinematicsPreference, reserveAa, hasLaserOption, hasCapacitorOption, maxRadomePowerDrawKw,
-                                    keepStealthSlot, allowExternalSeadJammer, stealthMax, capacitorOptionKj);
-                                rawScore = score;
-                                if (eco.Enabled && score > 0f)
-                                {
-                                    int hpMult = set.hardpoints != null && set.hardpoints.Count > 0 ? set.hardpoints.Count : 1;
-                                    float mCost = (m.emptyCost + (m.info != null ? m.ammo * m.info.costPerRound : 0f)) * hpMult;
-                                    score *= EconomyEvaluator.MountCostFactor(mCost, eco.Posture, eco.FrugalityStrength);
-                                }
-                                if (score > 0f && !isEcmPod && !string.IsNullOrEmpty(penalizedWeapon) && m.info != null
-                                    && string.Equals(WeaponKey(m), penalizedWeapon, StringComparison.Ordinal))
-                                {
-                                    // Encourage runner-up variants to pick #2 / #3 munitions instead of cloning Variant 0.
-                                    score *= 0.62f;
-                                }
-                            }
+                            // Encourage runner-up variants to pick #2 / #3 munitions instead of cloning Variant 0.
+                            score *= 0.62f;
                         }
                         MountScores.Add(score);
-                        MountRawScores.Add(rawScore);
-                        MountWeapons.Add(hasFacts && !isRadome && !isEcmPod ? m.info : null);
-                        MountRounds.Add(f.Rounds);
-                        MountFacts.Add(f);
-                        MountHasFacts.Add(hasFacts);
-                        MountRadome.Add(isRadome);
+                        MountRawScores.Add(r.RawScore);
+                        MountWeapons.Add(r.HasFacts && !r.IsRadome && !r.IsEcmPod ? m.info : null);
+                        MountRounds.Add(r.Facts.Rounds);
+                        MountFacts.Add(r.Facts);
+                        MountHasFacts.Add(r.HasFacts);
+                        MountRadome.Add(r.IsRadome);
                     }
                     // Variety and thrift choose between weapons, never between a full and a half-empty rack of the same one.
                     LoadoutEvaluator.KeepBestRacks(MountScores, MountRawScores, MountWeapons, MountRounds);
@@ -808,6 +769,121 @@ namespace Nucleus.AI.Director
                 }
             }
             return loadout.AllowedByHQ(wm, hq) ? loadout : null;
+        }
+
+        /// <summary>What <see cref="Rate"/> needs to know about the loadout being composed, the same for every mount.</summary>
+        private struct MountRules
+        {
+            public MissionType Role;
+            public StrikeKind Kind;
+            public LoadoutArchetype Archetype;
+            public bool AllowNuclear;
+            public bool Kinematics;
+            public bool LaserOption;
+            public bool CapacitorOption;
+            public float RadomePowerDrawKw;
+            public bool PreserveStealth;
+            public bool SeadExternalArmOnly;
+            public bool ExternalSeadJammer;
+            public float StealthMax;
+            public float CapacitorKj;
+        }
+
+        private struct MountRating
+        {
+            /// <summary>With the price of the mount, and without it.</summary>
+            public float Score;
+            public float RawScore;
+            public WeaponFacts Facts;
+            public bool HasFacts;
+            public bool IsRadome;
+            public bool IsEcmPod;
+        }
+
+        /// <summary>Scores one mount of <paramref name="set"/> next to what the loadout carries already (<paramref name="current"/>).</summary>
+        private static MountRating Rate(WeaponMount m, HardpointSet set, in MountRules rules, in TargetProfile target,
+            in AirframeKinematics carrier, in Capability current, in EconomyContext eco, bool reserveAa)
+        {
+            var r = default(MountRating);
+            if (m == null || m.Cargo || m.Troops || m.slingloadHook || (m.info != null && m.info.mountedUnit))
+            {
+                return r;
+            }
+            int mult = set.hardpoints != null && set.hardpoints.Count > 0 ? set.hardpoints.Count : 1;
+            var cap = default(Capability);
+            if (m.radar)
+            {
+                cap.Radome = true;
+                cap.RadarPowerDrawKw = CapabilityReader.ReadRadarPowerDraw(m);
+                r.IsRadome = true;
+            }
+            if (m.countermeasure)
+            {
+                cap.DefensiveEcm = true;
+                cap.DefensiveEcmCount = 1;
+                CapabilityReader.ReadCapacitor(m, out float capKj, out float genPwr);
+                cap.ExtraCapacitanceKj = capKj * mult;
+                cap.ExtraGenPower = genPwr * mult;
+                r.IsEcmPod = true;
+            }
+            if (m.info != null)
+            {
+                bool nuclearOk = rules.AllowNuclear && rules.Archetype == LoadoutArchetype.Stratobomb && m.missileBay;
+                if ((!m.info.nuclear || nuclearOk) && !CapabilityReader.IsReconUtility(m.info))
+                {
+                    float extRcs = CapabilityReader.ExternalMountRcs(m, set);
+                    bool extGun = CapabilityReader.IsExternalGunpod(m, set);
+                    r.Facts = CapabilityReader.Facts(m.info, m.ammo * mult, extRcs, m.missileBay, extGun);
+                    cap.Add(in r.Facts);
+                    // Piledrivers only with money to spare.
+                    r.HasFacts = !r.Facts.Ballistic || !eco.Enabled || eco.Posture == BudgetPosture.Flush;
+                }
+            }
+            if (!r.HasFacts && !r.IsRadome && !r.IsEcmPod)
+            {
+                return r;
+            }
+            bool keepStealthSlot = rules.PreserveStealth || (rules.SeadExternalArmOnly && cap.ArmStores == 0);
+            r.RawScore = LoadoutEvaluator.ScoreMount(in r.Facts, in cap, rules.Role, rules.Kind, in target, in carrier, in current, rules.Archetype,
+                rules.Kinematics, reserveAa, rules.LaserOption, rules.CapacitorOption, rules.RadomePowerDrawKw,
+                keepStealthSlot, rules.ExternalSeadJammer, rules.StealthMax, rules.CapacitorKj);
+            r.Score = r.RawScore;
+            if (eco.Enabled && r.Score > 0f)
+            {
+                float mCost = (m.emptyCost + (m.info != null ? m.ammo * m.info.costPerRound : 0f)) * mult;
+                r.Score *= EconomyEvaluator.MountCostFactor(mCost, eco.Posture, eco.FrugalityStrength);
+            }
+            return r;
+        }
+
+        /// <summary>
+        /// Sets a strike loadout leaves empty because the sets they block carry more together (<see cref="BayConflicts"/>), judged by the best
+        /// mount of each set on an empty aircraft; null when no sets of the type block each other.
+        /// </summary>
+        private static bool[] BlockedByBetterBays(HardpointSet[] sets, Airbase ab, FactionHQ hq, in MountRules rules,
+            in TargetProfile target, in AirframeKinematics carrier, in EconomyContext eco)
+        {
+            bool[,] conflicts = SetConflicts(sets);
+            bool any = false;
+            foreach (bool c in conflicts)
+            {
+                any |= c;
+            }
+            if (!any)
+            {
+                return null;
+            }
+            var none = default(Capability);
+            var value = new float[sets.Length];
+            for (int i = 0; i < sets.Length; i++)
+            {
+                List<WeaponMount> legal = LegalAt(sets[i], ab, hq);
+                for (int k = 0; k < legal.Count; k++)
+                {
+                    value[i] = Math.Max(value[i], Rate(legal[k], sets[i], in rules, in target, in carrier, in none, in eco, false).Score);
+                }
+            }
+            return BayConflicts.LeaveEmpty(value, conflicts);
         }
 
         private static bool ContainsSameLoadout(List<Loadout> list, Loadout candidate)
@@ -905,6 +981,20 @@ namespace Nucleus.AI.Director
             {
                 hist.RemoveAt(0);
             }
+        }
+
+        /// <summary>Which hardpoint sets block each other (symmetric).</summary>
+        internal static bool[,] SetConflicts(HardpointSet[] sets)
+        {
+            var conflicts = new bool[sets.Length, sets.Length];
+            for (int a = 0; a < sets.Length; a++)
+            {
+                for (int b = a + 1; b < sets.Length; b++)
+                {
+                    conflicts[a, b] = conflicts[b, a] = SetsMutuallyPreclude(sets, a, b);
+                }
+            }
+            return conflicts;
         }
 
         /// <summary>True when hardpoint sets <paramref name="a"/> and <paramref name="b"/> preclude each other in either direction.</summary>

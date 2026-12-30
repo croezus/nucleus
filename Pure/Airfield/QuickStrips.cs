@@ -35,8 +35,10 @@ namespace Nucleus.Pure.Airfield
         /// <summary>Straight metres from the start.</summary>
         public float Length;
         public float TaxiMeters;
-        /// <summary>Taxi time saved against the way to the runway the game chose, s.</summary>
+        /// <summary>Time saved against the way to the runway the game chose, s, with <see cref="Wait"/>.</summary>
         public float Saving;
+        /// <summary>Part of <see cref="Saving"/>: the wait behind those already on their way to that runway, s.</summary>
+        public float Wait;
         /// <summary>Points to drive over, the last two on the straight.</summary>
         public List<TaxiPoint> Route;
     }
@@ -53,8 +55,13 @@ namespace Nucleus.Pure.Airfield
         public const float TaxiSpeed = 11f;
         /// <summary>Lost on lining up out of a turn, m.</summary>
         public const float TurnMeters = 25f;
+        /// <summary>From one takeoff to the next in a line (the median of a match with 100 of them, tracker #133).</summary>
+        public const float QueueSeconds = 15f;
+        /// <summary>Room of one aircraft in the line before the runway, m.</summary>
+        private const float QueueMeters = 25f;
         private const float StepMeters = 20f;
         private const float JoinMeters = 10f;
+        private const float OnePlace = 0.5f;
         private const float MaxFromNetwork = 150f;
         private const float RunwayReach = 15f;
         /// <summary>Cosine of the sharpest turn onto the straight, 100°.</summary>
@@ -79,6 +86,7 @@ namespace Nucleus.Pure.Airfield
         private readonly List<List<(int to, float meters)>> _links = new List<List<(int, float)>>();
         private readonly List<Straight> _straights = new List<Straight>();
         private readonly HashSet<int> _walked = new HashSet<int>();
+        private readonly List<int> _place = new List<int>();
 
         public QuickStrips(IReadOnlyList<IReadOnlyList<TaxiPoint>> roads, IReadOnlyList<StripRunway> runways)
         {
@@ -135,8 +143,10 @@ namespace Nucleus.Pure.Airfield
         /// <paramref name="usual"/>, the nearest first, one per place and direction. <paramref name="longEnough"/>: there is one that can be
         /// reached, whatever it saves.
         /// </summary>
+        /// <param name="ahead">Aircraft already on their way to <paramref name="usual"/>. The wait behind them counts as saved on a straight that
+        /// begins before the end of their line.</param>
         public List<QuickStrip> Find(TaxiPoint self, float noseX, float noseZ, TaxiPoint usual, float need, bool runwaysToo, float minSaving,
-            int max, out bool longEnough)
+            int max, out bool longEnough, int ahead = 0)
         {
             var found = new List<QuickStrip>();
             longEnough = false;
@@ -163,7 +173,8 @@ namespace Nucleus.Pure.Airfield
             {
                 Straight s = _straights[order[n]];
                 float way = Way(order[n], meters);
-                float saving = (baseline - way) / TaxiSpeed;
+                float wait = ahead > 0 && baseline - way >= (ahead + 1) * QueueMeters ? ahead * QueueSeconds : 0f;
+                float saving = (baseline - way) / TaxiSpeed + wait;
                 if (longEnough && saving < minSaving)
                 {
                     break; // the rest is further
@@ -183,7 +194,7 @@ namespace Nucleus.Pure.Airfield
                     found.Add(new QuickStrip
                     {
                         Runway = s.Runway, Reverse = s.Reverse, Start = s.Start, DirX = s.DirX, DirZ = s.DirZ, Length = s.Length,
-                        TaxiMeters = way, Saving = saving, Route = route,
+                        TaxiMeters = way, Saving = saving, Wait = wait, Route = route,
                     });
                 }
             }
@@ -273,27 +284,7 @@ namespace Nucleus.Pure.Airfield
                     high = Math.Min(high, bearing + slack);
                 }
                 length = Math.Max(length, d);
-                int at = to;
-                _walked.Add(at);
-                to = -1;
-                double best = double.MaxValue;
-                for (int k = 0; k < _links[at].Count; k++)
-                {
-                    int c = _links[at][k].to;
-                    float dc = Distance(o, _points[c]);
-                    if (dc < length - 0.01f || _walked.Contains(c))
-                    {
-                        continue;
-                    }
-                    double b = Turn(Math.Atan2(_points[c].X - o.X, _points[c].Z - o.Z) - first);
-                    double s = dc > MaxLateral ? Math.Asin(MaxLateral / dc) : Math.PI / 4.0;
-                    double off = Math.Abs(b - (low + high) * 0.5);
-                    if (Math.Max(low, b - s) <= Math.Min(high, b + s) && off < best)
-                    {
-                        best = off;
-                        to = c;
-                    }
-                }
+                to = Onward(to, o, first, low, high, length);
             }
             if (length < 2f * StepMeters)
             {
@@ -304,6 +295,51 @@ namespace Nucleus.Pure.Airfield
             {
                 Node = i, Runway = -1, Start = o, DirX = (float)Math.Sin(heading), DirZ = (float)Math.Cos(heading), Length = length,
             });
+        }
+
+        /// <summary>
+        /// The next point of the straight after <paramref name="at"/>, -1 = it ends here. The road ends that meet in one place count as one point:
+        /// going from one to the next of them would end in a road that leads elsewhere (tracker #133).
+        /// </summary>
+        private int Onward(int at, TaxiPoint o, double first, double low, double high, float length)
+        {
+            int next = -1;
+            double best = double.MaxValue;
+            _place.Clear();
+            _place.Add(at);
+            _walked.Add(at);
+            for (int n = 0; n < _place.Count; n++)
+            {
+                List<(int to, float meters)> links = _links[_place[n]];
+                for (int k = 0; k < links.Count; k++)
+                {
+                    int c = links[k].to;
+                    if (_walked.Contains(c))
+                    {
+                        continue;
+                    }
+                    if (links[k].meters < OnePlace)
+                    {
+                        _walked.Add(c);
+                        _place.Add(c);
+                        continue;
+                    }
+                    float d = Distance(o, _points[c]);
+                    if (d < length - 0.01f)
+                    {
+                        continue;
+                    }
+                    double b = Turn(Math.Atan2(_points[c].X - o.X, _points[c].Z - o.Z) - first);
+                    double slack = d > MaxLateral ? Math.Asin(MaxLateral / d) : Math.PI / 4.0;
+                    double off = Math.Abs(b - (low + high) * 0.5);
+                    if (Math.Max(low, b - slack) <= Math.Min(high, b + slack) && off < best)
+                    {
+                        best = off;
+                        next = c;
+                    }
+                }
+            }
+            return next;
         }
 
         private void AddRunway(int i, int index, in StripRunway r)

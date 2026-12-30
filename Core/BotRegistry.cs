@@ -111,6 +111,10 @@ namespace Nucleus.Core
         public readonly Pure.Airfield.ApproachGate Approach = new Pure.Airfield.ApproachGate();
         /// <summary>LA2: the mod flies this landing's flare (<see cref="Pure.Airfield.FlareLaw"/>).</summary>
         public bool FlareTaken;
+        /// <summary>LA4: the landing roll from the touchdown on.</summary>
+        public readonly Pure.Airfield.Rollout Rollout = new Pure.Airfield.Rollout();
+        /// <summary>Landing gear legs at the last touchdown; 0 = not landed yet. A broken leg is destroyed.</summary>
+        public int LandingLegs;
         /// <summary>The last damage the pilot took (<c>Pilot.ApplyDamage</c>), written with the death.</summary>
         public PilotDamage PilotDamage;
         public bool DeathReported;

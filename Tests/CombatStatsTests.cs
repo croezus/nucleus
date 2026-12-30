@@ -169,6 +169,39 @@ namespace Nucleus.Tests
         }
 
         [Theory]
+        [InlineData(3000f, true, "lost_lock")]
+        [InlineData(3000f, false, "target_gone")]
+        public void A_missile_that_lost_its_target_is_not_one_whose_target_was_destroyed(float endDist, bool alive, string outcome)
+        {
+            StatsUnit bandit = U(70, "KR-67", StatsClass.Aircraft, "Red", 126f);
+            _stats.OnLaunch(Shot(10, bandit, 184, "AAM-29"));
+            Assert.Equal(70u, _stats.TargetOf(10));
+            Assert.Equal(0u, _stats.TargetOf(11));
+            _stats.OnEnd(10, 186, endDist, alive, lockLost: true);
+            _stats.CloseAll(200);
+            Assert.Equal(outcome, Munition(10)["outcome"]);
+        }
+
+        [Fact]
+        public void The_summary_keeps_lost_locks_and_flights_that_never_left_apart()
+        {
+            _stats.OnSortie(new SortieRow { Time = 0, Unit = Jet });
+            _stats.OnSortie(new SortieRow { Time = 0, Unit = U(2, "FS-12", StatsClass.Aircraft, "Blue", 40f), AirSeconds = 60 });
+            _stats.OnLaunch(Shot(10, Tank));
+            _stats.OnEnd(10, 5, 900f, true, lockLost: true);
+            _stats.OnSortieEnd(1, SortieRow.Returned, 12);
+            _stats.OnSortieEnd(2, SortieRow.Returned, 90);
+            _stats.CloseAll(120);
+            List<Dictionary<string, string>> rows = _out[StatsTable.Sorties].Select(l => Read(SortieRow.Columns, l)).ToList();
+            Assert.Equal("not_flown", rows.Single(r => r["id"] == "1")["outcome"]);
+            Assert.Equal("returned", rows.Single(r => r["id"] == "2")["outcome"]);
+            string[] text = _stats.Summary.Format("t").Split('\n');
+            string[] line = text.Single(l => l.Contains("FS-12")).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(new[] { "FS-12", "bot", "1", "1", "0" }, line.Take(5)); // flown, not flown, lost
+            Assert.Contains(text, l => l.Contains("lost lock"));
+        }
+
+        [Theory]
         [InlineData(14f, "no_damage")]
         [InlineData(16f, "missed")]
         [InlineData(float.NaN, "missed")]

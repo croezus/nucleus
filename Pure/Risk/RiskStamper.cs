@@ -35,6 +35,11 @@ namespace Nucleus.Pure.Risk
         public float DetectionScale = 1f;
         /// <summary>Radar parameters when <see cref="DetectionOnly"/> or <see cref="AirDetection"/> is true.</summary>
         public SurfaceRadarSite RadarSite;
+        /// <summary>
+        /// IC2: the radar that guides the missiles of this radar SAM (<c>MaxRange</c> 0 = not known). A small echo shortens the reach of this
+        /// radar, not that of the missile. Not part of the stamp: only queries for one aircraft read it.
+        /// </summary>
+        public SurfaceRadarSite OwnRadar;
         /// <summary>When true, engagement stamp does not clip by its own single-site LOS (gated instead by the Detection network).</summary>
         public bool SkipOwnTerrainLos;
         public float PkMax;
@@ -123,6 +128,7 @@ namespace Nucleus.Pure.Risk
                 AirDetection = AirDetection,
                 DetectionScale = DetectionScale,
                 RadarSite = RadarSite,
+                OwnRadar = OwnRadar,
                 SkipOwnTerrainLos = SkipOwnTerrainLos,
                 Viewshed = Viewshed,
             };

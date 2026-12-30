@@ -16,6 +16,8 @@ namespace Nucleus.AI.Brain
         public float AlphaLimit;
         public float MaxPitchRate;
         public float Corner;
+        public float YawTightness;
+        public float Weathervane;
     }
 
     /// <summary>
@@ -243,6 +245,76 @@ namespace Nucleus.AI.Brain
             b.GuardAt = now;
         }
 
+        private const float SlipReportSeconds = 120f;
+        private const float SlipMinSeconds = 20f;
+
+        /// <summary>
+        /// YW1: yaw of a swing-wing aircraft with its rudders folded (<see cref="YawGuard"/>); called from the FilterInputs prefix, after
+        /// every other stick source. The sweep comes from <c>SwingWingPatch</c>, which also brings the rudders out.
+        /// </summary>
+        public static void GuardYaw(Aircraft a, BotState bot)
+        {
+            PilotBrain b = bot.Brain;
+            if (float.IsNegativeInfinity(b.SweepAt))
+            {
+                return; // the wings do not swing
+            }
+            float now = Time.timeSinceLevelLoad;
+            if (a.rb == null || now - b.SweepAt > 0.5f || b.SweepAxis <= YawGuard.FoldAxis || a.gearDeployed || a.speed < 25f)
+            {
+                b.Rudders = default;
+                ReportSlip(bot);
+                return;
+            }
+            Quaternion inv = Quaternion.Inverse(a.transform.rotation);
+            Vector3 local = inv * a.rb.linearVelocity;
+            float slip = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
+            float dt = Time.fixedDeltaTime;
+            b.Slip.Step(slip, b.Rudders.Out, dt);
+            if (b.Slip.Seconds >= SlipReportSeconds)
+            {
+                ReportSlip(bot);
+            }
+            if (b.Departed || b.Flip.Flying(now) || IsControlsLocked(a))
+            {
+                b.Rudders = default;
+                return;
+            }
+            if (BrainConfig.YawGuardRudders != null && BrainConfig.YawGuardRudders.Value)
+            {
+                b.Rudders.Step(slip, 0.5f * a.airDensity * a.speed * a.speed, dt);
+            }
+            else
+            {
+                b.Rudders = default;
+            }
+            EnsureFbw(a, b);
+            if (BrainConfig.YawGuard == null || !BrainConfig.YawGuard.Value || !b.Fbw.Known)
+            {
+                return;
+            }
+            float remap = 1f / Mathf.Max(AssistPolicy.QRatio(a.speed, a.airDensity, b.Fbw.Corner), 1f);
+            ControlInputs inputs = a.GetInputs();
+            inputs.yaw = YawGuard.Stick(inputs.yaw, (inv * a.rb.angularVelocity).y, remap, b.Fbw.YawTightness, b.Fbw.Weathervane);
+        }
+
+        private static void ReportSlip(BotState bot)
+        {
+            YawSlipMeter m = bot.Brain.Slip;
+            bot.Brain.Slip = default;
+            if (m.Seconds < SlipMinSeconds)
+            {
+                return;
+            }
+            var e = TraceEvent.Of(Subsystem.Brain, TraceKind.YawSlip);
+            e.I0 = m.Swings;
+            e.F0 = m.Seconds;
+            e.F1 = m.MaxSlip;
+            e.F2 = m.BigSeconds;
+            e.F3 = m.RudderSeconds;
+            TraceLog.Emit(ref e, bot);
+        }
+
         /// <summary>
         /// HP1, HP2: pitch envelope and collective floor of a transport helicopter (<see cref="HeloPitchGuard"/>); called from the FilterInputs
         /// prefix. Not for gunships, boresight aiming or the tiltwing.
@@ -293,6 +365,8 @@ namespace Nucleus.AI.Brain
         private static AccessTools.FieldRef<ControlsFilter.FlyByWire, float> _maxRate;
         private static AccessTools.FieldRef<ControlsFilter.FlyByWire, float> _corner;
         private static AccessTools.FieldRef<ControlsFilter.FlyByWire, float> _lockFactor;
+        private static AccessTools.FieldRef<ControlsFilter.FlyByWire, float> _yawTightness;
+        private static AccessTools.FieldRef<ControlsFilter.FlyByWire, float> _weathervane;
         private static bool _refsTried;
         private static readonly System.Collections.Generic.HashSet<string> Logged = new System.Collections.Generic.HashSet<string>();
 
@@ -345,6 +419,15 @@ namespace Nucleus.AI.Brain
             {
                 _lockFactor = null;
             }
+            try
+            {
+                _yawTightness = AccessTools.FieldRefAccess<ControlsFilter.FlyByWire, float>("yawTightness");
+                _weathervane = AccessTools.FieldRefAccess<ControlsFilter.FlyByWire, float>("yawWeathervaning");
+            }
+            catch (System.Exception)
+            {
+                _yawTightness = null; // the guard then only drops the autopilot's command
+            }
         }
 
         private static FbwLimits ReadFbw(Aircraft a)
@@ -361,6 +444,11 @@ namespace Nucleus.AI.Brain
             r.AlphaLimit = _alpha(w);
             r.MaxPitchRate = _maxRate(w);
             r.Corner = _corner(w);
+            if (_yawTightness != null && _weathervane != null)
+            {
+                r.YawTightness = _yawTightness(w);
+                r.Weathervane = _weathervane(w);
+            }
             r.Known = r.MaxPitchRate > 0f && r.GLimit > 0f;
             string type = a.definition != null ? a.definition.unitName : a.name;
             if (Logged.Add(type))

@@ -25,6 +25,8 @@ namespace Nucleus.Pure.Director
         public int OperationId;
         /// <summary>0.22.9: true for combat helicopters (excluded from dedicated CAP/Escort and range-gated).</summary>
         public bool IsHelo;
+        /// <summary>CH1: a pure combat helicopter (<see cref="HeloCasPolicy"/>), not a gunship.</summary>
+        public bool AttackHelo;
         /// <summary>True for support/EW/AWACS/bomber airframes (Medusa, Mercator, Darkreach) excluded from CAP/Escort/Intercept.</summary>
         public bool IsSupportAirframe;
         /// <summary>Airframe and price against the median type for <see cref="AirRoleWorth"/> (0 = not weighed).</summary>
@@ -151,13 +153,16 @@ namespace Nucleus.Pure.Director
         /// Fills <paramref name="needs"/> from <paramref name="candidates"/> (each used once). Score = fit / (1 + distance / scale).
         /// Unfilled counts go to <paramref name="unfilled"/>. Returns true when every slot has at least its minimum.
         /// A package never gets more than one stand-off jammer, whichever slot it came from.
+        /// <paramref name="targetKind"/>: what the target of a strike is without the SAMs over it, for attack helicopters launched for the
+        /// request or within <paramref name="closeCasRange"/> of the target (<see cref="HeloCasPolicy.StrikeTerms"/>).
         /// </summary>
         public static bool Fill(IReadOnlyList<SlotNeed> needs, IReadOnlyList<PlanCandidate> candidates, XZ target, float threatRange,
             float distanceScale, List<SlotPick> picks, List<SlotNeed> unfilled, RoleTuning? roles = null, FuelTuning? fuel = null,
             bool contested = false, StrikeKind strikeKind = StrikeKind.General, int requestId = 0,
             float maxCombatHeloRange = 0f, float maxHeloInterceptRange = 15000f,
             bool requireLongAa = false, bool hasAvoidOrigin = false, XZ avoidOrigin = default,
-            bool laserBmd = false, int operationId = 0, bool shortMissilesRtb = true)
+            bool laserBmd = false, int operationId = 0, bool shortMissilesRtb = true,
+            StrikeKind? targetKind = null, float closeCasRange = 0f)
         {
             picks.Clear();
             unfilled.Clear();
@@ -206,17 +211,24 @@ namespace Nucleus.Pure.Director
                         }
                         bool suppressed = Has(picks, MissionType.Sead) || Has(picks, MissionType.Soj);
                         MissionType role = need.Role;
+                        float threat = threatRange;
+                        StrikeKind kind = strikeKind;
+                        if (targetKind.HasValue && (XZ.Distance(candidates[c].Pos, target) <= closeCasRange
+                            || (requestId != 0 && candidates[c].SpawnRequestId == requestId)))
+                        {
+                            HeloCasPolicy.StrikeTerms(candidates[c].AttackHelo, targetKind.Value, ref threat, ref kind);
+                        }
                         float fit = laserBmd
                             ? (cap.Radome ? cap.Fit(MissionType.Awacs, 0f) : 1.5f)
-                            : role == MissionType.Strike && !cap.CanFlyStrike(threatRange, strikeKind, suppressed)
+                            : role == MissionType.Strike && !cap.CanFlyStrike(threat, kind, suppressed)
                                 ? 0f
-                                : cap.Fit(role, threatRange, strikeKind);
+                                : cap.Fit(role, role == MissionType.Strike ? threat : threatRange, kind);
                         if (fit <= 0f && !laserBmd && alternativeOpen)
                         {
                             role = need.Alternative;
-                            fit = role == MissionType.Strike && !cap.CanFlyStrike(threatRange, strikeKind, suppressed)
+                            fit = role == MissionType.Strike && !cap.CanFlyStrike(threat, kind, suppressed)
                                 ? 0f
-                                : cap.Fit(role, threatRange, strikeKind);
+                                : cap.Fit(role, role == MissionType.Strike ? threat : threatRange, kind);
                         }
                         PlanCandidate pc0 = candidates[c];
                         if (fit <= 0f && !laserBmd)
@@ -394,6 +406,44 @@ namespace Nucleus.Pure.Director
             }
             double t = standoff / d;
             return new XZ(target.X + (from.X - target.X) * t, target.Z + (from.Z - target.Z) * t);
+        }
+
+        /// <summary>
+        /// How far from the target a package waits: the shortest distance from <paramref name="min"/> on, along the line target →
+        /// <paramref name="from"/>, where the whole holding orbit (<paramref name="orbit"/>, m) has at most <paramref name="maxRisk"/>.
+        /// <paramref name="max"/> when there is none.
+        /// </summary>
+        public static float SafeStandoff(XZ from, XZ target, float min, float max, float orbit, float maxRisk, Func<XZ, float> risk)
+        {
+            double length = XZ.Distance(from, target);
+            if (min >= max || length < 1.0)
+            {
+                return max;
+            }
+            double ux = (from.X - target.X) / length;
+            double uz = (from.Z - target.Z) / length;
+            for (float d = min; d < max; d += StandoffStep)
+            {
+                if (OrbitRisk(new XZ(target.X + ux * d, target.Z + uz * d), orbit, risk) <= maxRisk)
+                {
+                    return d;
+                }
+            }
+            return max;
+        }
+
+        private const float StandoffStep = 2500f;
+        private const int OrbitSamples = 8;
+
+        private static float OrbitRisk(XZ centre, float orbit, Func<XZ, float> risk)
+        {
+            float worst = risk(centre);
+            for (int i = 0; i < OrbitSamples; i++)
+            {
+                double a = 2.0 * Math.PI * i / OrbitSamples;
+                worst = Math.Max(worst, risk(new XZ(centre.X + Math.Cos(a) * orbit, centre.Z + Math.Sin(a) * orbit)));
+            }
+            return worst;
         }
 
         /// <summary>

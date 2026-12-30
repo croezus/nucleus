@@ -65,6 +65,7 @@ namespace Nucleus.AI.Director
                 d.Count -= PendingCount(hq, d.RequestId, d.Role);
                 if (d.Count > 0)
                 {
+                    d.HeloRisks = IsLightStrike(in d) ? new List<HeloRisk>(4) : null;
                     Work.Add(d);
                 }
             }
@@ -78,6 +79,15 @@ namespace Nucleus.AI.Director
             float remainingSlots = FreeSlotsFloat(hq, out float limit, out float weightedActive,
                 out int active, out _, out int pendingPhysical, out int maxPhysical);
             int physicalTotal = active + pendingPhysical;
+            int reserve = SortieGates.Reserve(hq.reserveAirframes, own, hq.extraReservesPerPlayer);
+            DeployTypes.Clear();
+            DeployTypes.AddRange(Encyclopedia.i.aircraft);
+            DeployBases.Clear();
+            foreach ((Airbase airbase, float _) in AirbasesSorted(hq))
+            {
+                DeployBases.Add(airbase);
+            }
+            TraceHeloWait(hq, s.Name, reserve, remainingSlots, now);
             SlotGrant grant = GrantLaserSlot(hq, ref remainingSlots);
             float minUnitWeight = DirectorConfig.UcavSlotWeight != null ? Math.Min(1f, DirectorConfig.UcavSlotWeight.Value) : SortieGates.DefaultUcavSlotWeight;
             if (!SortieGates.CanFitSlot(remainingSlots, minUnitWeight, physicalTotal, maxPhysical))
@@ -87,7 +97,6 @@ namespace Nucleus.AI.Director
                     : "AI limit reached (" + weightedActive.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "/" + (int)Math.Floor(Math.Max(0f, limit)) + ")";
                 return false;
             }
-            int reserve = SortieGates.Reserve(hq.reserveAirframes, own, hq.extraReservesPerPlayer);
             string posture = DirectorConfig.PrioritySet.Value;
             if (DirectorConfig.Pools.Value && !GatePools(hq, s, limit, posture, now))
             {
@@ -104,13 +113,6 @@ namespace Nucleus.AI.Director
             OptionAirbases.Clear();
             LoadoutIndex.Clear();
             StoresChoices.Clear();
-            DeployTypes.Clear();
-            DeployTypes.AddRange(Encyclopedia.i.aircraft);
-            DeployBases.Clear();
-            foreach ((Airbase airbase, float _) in AirbasesSorted(hq))
-            {
-                DeployBases.Add(airbase);
-            }
             plan = new DeployPlan
             {
                 Hq = hq,
@@ -235,9 +237,16 @@ namespace Nucleus.AI.Director
             bool preferBetter = DirectorConfig.PreferBetterAirframesOverDistance == null
                 || DirectorConfig.PreferBetterAirframesOverDistance.Value;
             FindHiddenRoutes(hq);
-            if (!SortieChoice.Choose(Work, Options, DistanceScale, out int di, out int oi, out float fit, out int chosenRank,
-                out bool blockedByFunds, out float cheapestUnfundedCost, out SortieEconomyAudit econAudit, roles,
-                planned ? ft : (FuelTuning?)null, divRoll, lt, maxHeloRange, maxHeloIntercept, eco, preferBetter, CloseCasRange))
+            int di = -1, oi = -1, chosenRank = 0;
+            float fit = 0f, cheapestUnfundedCost = 0f;
+            bool blockedByFunds = false;
+            SortieEconomyAudit econAudit = default;
+            bool Choose(List<SortieDemand> from) => SortieChoice.Choose(from, Options, DistanceScale, out di, out oi, out fit, out chosenRank,
+                out blockedByFunds, out cheapestUnfundedCost, out econAudit, roles,
+                planned ? ft : (FuelTuning?)null, divRoll, lt, maxHeloRange, maxHeloIntercept, eco, preferBetter, CloseCasRange);
+            // CH1: while no attack helicopter flies, a close target gets the free slot before intercepts and CAP.
+            bool heloFirst = ActiveCombatHelos(hq) == 0 && HeloCasPolicy.HeloFirst(Work, Options, CloseCasRange, HeloWork) && Choose(HeloWork);
+            if (!heloFirst && !Choose(Work))
             {
                 if (blockedByFunds && eco.Enabled)
                 {
@@ -283,7 +292,7 @@ namespace Nucleus.AI.Director
                 }
                 return DeployResult.None;
             }
-            SortieDemand demand = Work[di];
+            SortieDemand demand = heloFirst ? HeloWork[di] : Work[di];
             SortieOption option = Options[oi];
             AircraftDefinition def = OptionTypes[option.Type];
             Loadout loadout = OptionLoadouts[option.Loadout];
@@ -320,6 +329,7 @@ namespace Nucleus.AI.Director
                 HvtEscort = demand.HvtEscort,
                 Stratobomb = demand.Stratobomb,
                 BmdLaser = option.Cap.HasBmdLaser,
+                AttackHelo = option.AttackHelo,
                 AirbasePos = option.AirbasePos,
                 Loadout = loadout,
                 SlotWeight = SlotWeightOf(def),
@@ -376,12 +386,16 @@ namespace Nucleus.AI.Director
             e.F10 = up.ChosenQuality;
             e.F13 = up.TopOnly ? 1f : 0f;
             e.F14 = demand.HvtEscort ? 1f : 0f;
+            LossStats exchange = demand.Role == MissionType.Sead && eco.Enabled ? eco.Losses : null;
+            e.F15 = exchange != null ? exchange.ExchangeFactor(demand.Role, def.unitName) : float.NaN;
+            e.F16 = float.NaN;
             if (up.Why != PassedOver.None)
             {
                 SortieOption other = Options[up.Option];
                 e.C = OptionTypes[other.Type].unitName + ": " + PassedOverNames[(int)up.Why];
                 e.F11 = up.Quality;
                 e.F12 = other.ActiveSameType;
+                e.F16 = exchange != null ? exchange.ExchangeFactor(demand.Role, other.TypeName) : float.NaN;
             }
             TraceLog.Emit(ref e, null);
             if (result.Allowed)

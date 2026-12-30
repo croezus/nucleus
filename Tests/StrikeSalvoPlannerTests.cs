@@ -353,5 +353,79 @@ namespace Nucleus.Tests
             inp.AllFired = true;
             Assert.Equal(SalvoState.Assess, StrikeSalvoPlanner.StepState(in inp, out _));
         }
+
+        private const double MapSize = 163840.0;
+
+        private static SalvoPlanResult PlanOnMap(XZ target, Func<XZ, uint, float> riskAt, params SalvoShooterInput[] shooters)
+        {
+            var res = new SalvoPlanResult();
+            StrikeSalvoPlanner.Plan(shooters, Array.Empty<SalvoAdSite>(), 100, target, false, false, false, 1000.0, 0.25f,
+                riskAt, res, mapSizeX: MapSize, mapSizeZ: MapSize);
+            return res;
+        }
+
+        private static SalvoShooterInput Cruise(uint id, XZ pos, float range = 250000f)
+        {
+            return Shooter(id, pos, range, munSpeed: 345f, acSpeed: 240f, overHorizon: true, rounds: 12);
+        }
+
+        // Tracker #169: an Alkyon with 250 km missiles, 57 km from its target, was sent to a point 136 km outside the map.
+        [Fact]
+        public void ShooterInsideWeaponRange_FiresFromWhereItIs()
+        {
+            var target = new XZ(-2000, -12000);
+            var pos = new XZ(3000, -68000);
+            SalvoPlanResult res = PlanOnMap(target, (_, __) => 0f, Cruise(1, pos), Cruise(2, new XZ(-8000, -62000), 100000f));
+
+            Assert.True(res.Feasible, res.AbortReason);
+            Assert.True(XZ.Distance(res.Shooters[0].LaunchPoint, pos) < 100.0);
+            Assert.True(res.ImpactTime - 1000.0 < StrikeSalvoPlanner.MaxPlanSeconds);
+        }
+
+        [Fact]
+        public void LaunchAndHoldPoints_StayInsideTheMap()
+        {
+            var target = new XZ(0, -40000);
+            var pos = new XZ(0, -77900);
+            SalvoPlanResult res = PlanOnMap(target, (_, __) => 0f, Cruise(1, pos), Cruise(2, new XZ(76000, -70000)));
+
+            Assert.True(res.Feasible, res.AbortReason);
+            Assert.All(res.Shooters, sp =>
+            {
+                Assert.True(MapBounds.Contains(sp.LaunchPoint, MapSize, MapSize, MapBounds.DefaultMarginMeters));
+                Assert.True(MapBounds.Contains(sp.HoldPoint, MapSize, MapSize, MapBounds.DefaultMarginMeters));
+            });
+        }
+
+        [Fact]
+        public void ShooterInDanger_TakesTheNearestSafeRingFartherOut()
+        {
+            var target = new XZ(0, 0);
+            SalvoPlanResult res = PlanOnMap(target, (p, _) => XZ.Distance(p, target) < 30000.0 ? 0.9f : 0f,
+                Cruise(1, new XZ(-20000, 0), 100000f));
+
+            Assert.True(res.Feasible, res.AbortReason);
+            Assert.Equal(36000f, res.Shooters[0].LaunchRange, precision: 0);
+        }
+
+        [Fact]
+        public void PlanLongerThanTheLimit_IsAbortedAsTooLong()
+        {
+            SalvoPlanResult res = PlanOnMap(new XZ(70000, 0), (_, __) => 0f,
+                Cruise(1, new XZ(-75000, 0), 40000f), Cruise(2, new XZ(30000, 0), 100000f));
+
+            Assert.False(res.Feasible);
+            Assert.Equal("too_long", res.AbortReason);
+        }
+
+        [Fact]
+        public void ShooterOutOfRange_StillGoesToTheOutermostRing()
+        {
+            SalvoPlanResult res = PlanOnMap(new XZ(0, 0), (_, __) => 0f, Cruise(1, new XZ(-60000, 0), 40000f));
+
+            Assert.True(res.Feasible, res.AbortReason);
+            Assert.Equal(36000f, res.Shooters[0].LaunchRange, precision: 0);
+            Assert.Equal(-36000.0, res.Shooters[0].LaunchPoint.X, precision: 0);
+        }
     }
 }
