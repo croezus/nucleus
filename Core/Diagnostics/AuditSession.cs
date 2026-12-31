@@ -307,8 +307,9 @@ namespace Nucleus.Core.Diagnostics
                 string report = AuditReportFormatter.Format(
                     _mission, ModInfo.Build, Application.version, _seed, durationSec,
                     Sorties, Incidents, Bookmarks);
-                Directory.CreateDirectory(TraceLog.Directory);
-                string path = Path.Combine(TraceLog.Directory, _fileStem + "_audit.md");
+                string directory = TraceLog.MatchDirectory(_fileStem);
+                Directory.CreateDirectory(directory);
+                string path = Path.Combine(directory, _fileStem + "_audit.md");
                 File.WriteAllText(path, report, new UTF8Encoding(false));
                 ModLog.Info(Subsystem.Diagnostics, "Match audit report written: " + path + " (" + Incidents.Count + " anomalies, " + Bookmarks.Count + " bookmarks).");
             }

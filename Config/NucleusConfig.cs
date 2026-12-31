@@ -117,7 +117,7 @@ namespace Nucleus.Core
                 LogLevels[i] = cfg.Bind("Log.Levels", Subsystems.Names[i], Diagnostics ? LogThreshold.Debug : LogThreshold.Warning,
                     "Threshold for the " + Subsystems.Names[i] + " subsystem: this level and everything more severe is recorded "
                     + "(Error < Warning < Info < Debug; Debug = all four, Off = nothing). Recorded lines go to the Nucleus log "
-                    + "(BepInEx\\Nucleus logs\\logs\\<date>_nucleus.log) and, during a mission, to the trace as 'log' events. "
+                    + "(BepInEx\\Nucleus logs\\logs\\<date>_<mission>\\*_nucleus.log, outside a match logs\\<date>_nucleus.log) and, during a mission, to the trace as 'log' events. "
                     + "At Debug the subsystem's decision events are also written to the Nucleus log as readable lines. "
                     + "Lines at or above Log.BepInExLevel also go to the BepInEx log.");
             }
@@ -128,11 +128,11 @@ namespace Nucleus.Core
                 "Lines of the Nucleus log at or above this level are also printed to the BepInEx log (LogOutput.log). The startup lines "
                 + "(versions, patch count, log file path) are always printed. Note: BepInEx itself drops Debug lines unless [Logging.Disk] LogLevels in BepInEx.cfg includes Debug.");
             LogToFile = cfg.Bind("Log", "WriteFile", true,
-                "Write the Nucleus log file (one per game start or ScriptEngine reload, written on a background thread). Restart required.");
+                "Write the Nucleus log files: one per match in the folder of the match, and one per game start (or ScriptEngine reload) for the lines outside a match. Restart required.");
             LogMaxFileMb = cfg.Bind("Log", "MaxFileMB", 20,
                 new ConfigDescription("A log file above this size continues in <name>_partN.log. Restart required.", new AcceptableValueRange<int>(1, 500)));
             LogMaxFiles = cfg.Bind("Log", "MaxFiles", 30,
-                new ConfigDescription("Oldest Nucleus log files beyond this count are deleted at startup. Restart required.", new AcceptableValueRange<int>(1, 1000)));
+                new ConfigDescription("Oldest logs of game starts beyond this count are deleted at startup. Logs of matches: Trace.MaxFiles. Restart required.", new AcceptableValueRange<int>(1, 1000)));
             LogUnityErrors = cfg.Bind("Log", "UnityErrors", UnityErrorCapture.Mod,
                 "Copy Unity errors and exceptions into the Nucleus log: Off; Mod = only those whose stack trace runs through Nucleus code or a game method "
                 + "Nucleus patches; All = every Unity error. They are not repeated in the BepInEx log (BepInEx records Unity errors itself).");
@@ -140,7 +140,7 @@ namespace Nucleus.Core
                 "Mirror Debug-level trace events as text lines into *_nucleus.log. Off by default to avoid multi-MB duplicate text logs.");
 
             TraceEnabled = cfg.Bind("Trace", "Enabled", Diagnostics,
-                "Write the decision trace (BepInEx\\Nucleus logs\\logs\\<date>_<mission>.jsonl): one JSON line per AI state change.");
+                "Write the decision trace (BepInEx\\Nucleus logs\\logs\\<date>_<mission>\\*.jsonl): one JSON line per AI state change.");
             TraceProfile = cfg.Bind("Trace", "Profile", Pure.Diagnostics.TraceProfile.Audit,
                 "Trace verbosity profile: Audit (compact, skips micro-perception/1Hz chatter), Dogfight (full BFM/perception for 1v1 runs), Full (everything).");
             TracePlayers = cfg.Bind("Trace", "Players", true,
@@ -157,7 +157,7 @@ namespace Nucleus.Core
             TraceMaxFileMb = cfg.Bind("Trace", "MaxFileMB", 50,
                 new ConfigDescription("A trace file above this size continues in <name>_partN.jsonl.", new AcceptableValueRange<int>(1, 2000)));
             TraceMaxFiles = cfg.Bind("Trace", "MaxFiles", 40,
-                new ConfigDescription("Oldest trace files beyond this count are deleted when a new one is opened.", new AcceptableValueRange<int>(1, 1000)));
+                new ConfigDescription("Matches kept: the oldest match folders beyond this count (trace, text log, audit report, risk dumps) are deleted when a new match starts.", new AcceptableValueRange<int>(1, 1000)));
 
             StatisticsEnabled = cfg.Bind("Statistics", "Enabled", Diagnostics,
                 "Write combat statistics of each match to BepInEx\\Nucleus logs\\statistics\\<match>: every missile and bomb, gun, kill and sortie as CSV tables "

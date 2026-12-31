@@ -384,7 +384,7 @@ namespace Nucleus.AI.Director
         }
 
         private static bool Suits(FactionDirector.DirectorState s, in SortieDemand d)
-            => d.Role == MissionType.Strike && d.Count > 0 && !d.Stratobomb && s.Queue.TakesAircraft(d.RequestId);
+            => d.Role == MissionType.Strike && d.Count > 0 && !d.Stratobomb && d.Raid == RaidKind.None && s.Queue.TakesAircraft(d.RequestId);
 
         private static int DronesAboard(Aircraft aircraft, out WeaponStation station)
         {

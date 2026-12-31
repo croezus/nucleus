@@ -84,7 +84,8 @@ namespace Nucleus.AI.Brain
             s.Reason = reason;
             s.From = b.Contacts[top].Id;
             s.StartedAt = c.Now;
-            s.Until = c.Now + (reason == Bingo || reason == Winchester || reason == Damaged || reason == FlaresLow ? MaxSeconds : 25f);
+            s.Until = c.Now + (reason == Winchester && CarriesSurfaceStores(c) ? Separation.LoadedWinchesterSeconds
+                : reason == Bingo || reason == Winchester || reason == Damaged || reason == FlaresLow ? MaxSeconds : 25f);
             s.OutRange = reason == AwacsEvade
                 ? AwacsOutRange
                 : Mathf.Clamp(1.1f * b.Contacts[top].HisBest, 15000f, 35000f);
@@ -263,6 +264,10 @@ namespace Nucleus.AI.Brain
         private static string Why(BrainContext c)
         {
             PilotBrain b = c.B;
+            if (RaidControl.Pressing(c.Bot) || (RaidControl.OnAirRaid(c.Bot) && !b.ShouldRtb && RaidControl.IsRaidTarget(c.Bot, b.Target)))
+            {
+                return null; // BZ2: the final attack, damage and fuel end it before this
+            }
             bool awacs = IsAwacs(c);
             if (awacs)
             {
@@ -287,9 +292,7 @@ namespace Nucleus.AI.Brain
                 {
                     // 0.22.6: a striker still carrying A-G / ARM ordnance must not abort its run for CAP 15 km away;
                     // only separate if a hostile fighter is actually pressing close.
-                    Pure.Director.Capability cap = Director.CapabilityReader.Of(c.Aircraft);
-                    bool hasSurfaceOrdnance = cap.AgStores > 0 || cap.ArmStores > 0;
-                    if (!hasSurfaceOrdnance)
+                    if (!CarriesSurfaceStores(c))
                     {
                         return Winchester;
                     }
@@ -403,7 +406,17 @@ namespace Nucleus.AI.Brain
             {
                 return true;
             }
+            if (s.Reason == Winchester && Separation.LoadedWinchesterOver(c.Now - s.StartedAt, b.Contacts[i].Range, b.Contacts[i].Hot) && CarriesSurfaceStores(c))
+            {
+                return true; // PC2: back to its ground target
+            }
             return b.Contacts[i].Range >= s.OutRange;
+        }
+
+        private static bool CarriesSurfaceStores(BrainContext c)
+        {
+            Pure.Director.Capability cap = Director.CapabilityReader.Of(c.Aircraft);
+            return cap.AgStores > 0 || cap.ArmStores > 0;
         }
 
         private static void CoverRisk(BrainContext c, out float here, out float ahead) =>

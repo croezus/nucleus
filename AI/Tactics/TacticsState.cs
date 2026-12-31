@@ -136,6 +136,8 @@ namespace Nucleus.AI.Tactics
 
         /// <summary>BDA holds of this shooter (target id → until).</summary>
         public readonly BdaBook Bda = new BdaBook();
+        /// <summary>SP3: how long the bot has held its ARADs to close in on each radar.</summary>
+        public readonly AradRangeHold AradHold = new AradRangeHold();
 
         /// <summary>V15: the last hold: its target, when it started and how much of the airframe was gone then.</summary>
         public uint BdaLookId;

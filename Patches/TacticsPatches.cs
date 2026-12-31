@@ -98,7 +98,11 @@ namespace Nucleus.Patches
                 own.Add(e);
                 MissileDefence.OnLaunch(bot, e); // trace only: written with Tactics off too (vanilla baseline)
                 MissileFlightBook.OnLaunch(___aircraft, e);
-                if (UnitRegistry.TryGetUnit(e.targetID, out Unit tgt) && !(tgt is Aircraft) && !(tgt is Missile))
+                if (UnitRegistry.TryGetUnit(e.targetID, out Unit tgt))
+                {
+                    AI.Director.FactionDirector.OnRaidLaunch(bot, tgt);
+                }
+                if (tgt != null && !(tgt is Aircraft) && !(tgt is Missile))
                 {
                     AI.Risk.RiskRoutes.CompleteCheckpoint(bot, Pure.Risk.CheckpointKind.Launch);
                     AI.Director.FactionDirector.OnSalvoMissileLaunched(bot, e, tgt);
@@ -413,6 +417,9 @@ namespace Nucleus.Patches
     {
         private static readonly Dictionary<Unit, int> Counts = new Dictionary<Unit, int>(16);
 
+        /// <summary>Most missiles of one station that a raid fires at its target.</summary>
+        private const int RaidSalvo = 8;
+
         private static void Postfix(Aircraft aircraft, Unit currentTarget, WeaponStation weaponStation, List<Unit> outTargets)
         {
             try
@@ -422,12 +429,35 @@ namespace Nucleus.Patches
                 {
                     return;
                 }
-                if (BotRegistry.Get(aircraft) == null)
+                BotState bot = BotRegistry.Get(aircraft);
+                if (bot == null)
                 {
                     return;
                 }
                 using var perf = Perf.Stage(PerfStage.PatchesMissileTargets);
                 WeaponInfo wi = weaponStation.WeaponInfo;
+                if (currentTarget != null && wi.effectiveness.antiRadar >= Pure.Director.Capability.ArmMinAntiRadar
+                    && AI.Risk.RiskRoutes.ForcedSead(bot, currentTarget.persistentID.Id))
+                {
+                    // SP2: one pass at a StratoLance, so every ARAD of the station goes at its radar.
+                    outTargets.Clear();
+                    for (int i = 0; i < weaponStation.Ammo; i++)
+                    {
+                        outTargets.Add(currentTarget);
+                    }
+                    return;
+                }
+                if (currentTarget != null && wi.missile && !wi.glideBomb && AI.Brain.RaidControl.OnSurfaceRaid(bot)
+                    && AI.Brain.RaidControl.IsRaidTarget(bot, currentTarget))
+                {
+                    // BZ2: one pass, so the whole salvo goes at the target of the raid.
+                    outTargets.Clear();
+                    for (int i = 0; i < Math.Min(weaponStation.Ammo, RaidSalvo); i++)
+                    {
+                        outTargets.Add(currentTarget);
+                    }
+                    return;
+                }
                 // 0.22.6: move convoy Air Defence units (Anvil, AeroSentry, SAMs) to the front of A-G missile salvo lists.
                 if (wi.missile && wi.effectiveness.antiSurface > 0f && outTargets.Count > 1)
                 {

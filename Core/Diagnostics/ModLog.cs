@@ -12,7 +12,8 @@ namespace Nucleus.Core.Diagnostics
     /// <summary>
     /// The mod's text log. Every line passes the per-subsystem level (<c>[Log] &lt;Subsystem&gt;</c>) and the repeat collapsing, then goes to:
     /// <list type="bullet">
-    /// <item>the Nucleus log file <c>BepInEx\Nucleus logs\logs\&lt;date&gt;_nucleus.log</c> (all levels, independent of BepInEx's filters);</item>
+    /// <item>the Nucleus log file (all levels, independent of BepInEx's filters): during a match <c>&lt;match&gt;_nucleus.log</c> in the folder of
+    /// that match, which begins with a copy of the startup lines; otherwise the log of the game start, <c>BepInEx\Nucleus logs\logs\&lt;date&gt;_nucleus.log</c>;</item>
     /// <item>the open mission trace as a <c>log</c> event, so <c>trace.py timeline</c> shows it next to the decisions;</item>
     /// <item>the BepInEx log only at or above <c>Log.BepInExLevel</c> (default Warning), plus the startup lines.</item>
     /// </list>
@@ -28,7 +29,13 @@ namespace Nucleus.Core.Diagnostics
         private static readonly string[] LevelTags = { "OFF  ", "ERROR", "WARN ", "INFO ", "DEBUG" };
         private static readonly StringBuilder Sb = new StringBuilder(256);
         private static ManualLogSource _log;
+        private const int MaxStartupLines = 200;
+
+        /// <summary>Lines written before the first match, copied into the log of every match so that its folder is enough for a report.</summary>
+        private static readonly List<string> StartupLines = new List<string>(32);
+        private static bool _hadMatch;
         private static TextLogWriter _file;
+        private static TextLogWriter _matchFile;
         private static float _nextFlush;
 
         /// <summary>True while a line is being handed to BepInEx, so the Unity log capture ignores our own echo.</summary>
@@ -36,7 +43,7 @@ namespace Nucleus.Core.Diagnostics
 
         public static bool Emitting => _emitting;
 
-        /// <summary>Path of the Nucleus log file, or null if it is off.</summary>
+        /// <summary>Path of the log of this game start, or null if it is off.</summary>
         public static string FilePath { get; private set; }
 
         public static string FileError => _file?.LastError;
@@ -69,9 +76,55 @@ namespace Nucleus.Core.Diagnostics
             }
         }
 
-        /// <summary>Writes everything queued and closes the file (plugin unload).</summary>
+        /// <summary>From here to <see cref="EndMatch"/> the lines go to the log in the folder of the match.</summary>
+        public static void BeginMatch(string fileStem)
+        {
+            EndMatch();
+            _hadMatch = true;
+            if (_file == null || TraceLog.Directory == null)
+            {
+                return;
+            }
+            try
+            {
+                string directory = TraceLog.MatchDirectory(fileStem);
+                Info(Subsystem.Core, "Log of the match: " + Path.Combine(directory, fileStem + FileSuffix + ".log"));
+                // No pruning here: TraceWriter deletes old matches as whole folders.
+                var match = new TextLogWriter(directory, fileStem + FileSuffix, FileSuffix, NucleusConfig.LogMaxFileMb.Value * 1024L * 1024L, 0);
+                foreach (string line in StartupLines)
+                {
+                    match.Enqueue(line);
+                }
+                _matchFile = match;
+            }
+            catch (Exception e)
+            {
+                _matchFile = null;
+                Warn(Subsystem.Core, "No log file for the match, its lines stay in the log of the game start: " + e.Message);
+            }
+        }
+
+        public static void EndMatch()
+        {
+            TextLogWriter file = _matchFile;
+            _matchFile = null;
+            if (file == null)
+            {
+                return;
+            }
+            file.Dispose();
+            if (file.LastError != null)
+            {
+                Warn(Subsystem.Core, "Log of the match: " + file.LastError);
+            }
+        }
+
+        /// <summary>Writes everything queued and closes the files (plugin unload).</summary>
         public static void CloseFile()
         {
+            EndMatch();
+            StartupLines.Clear();
+            _hadMatch = false;
             TextLogWriter file = _file;
             _file = null;
             if (file == null)
@@ -198,7 +251,7 @@ namespace Nucleus.Core.Diagnostics
         /// <summary><c>20:30:01.123 t=45.20 INFO  [Tactics] message</c>; continuation lines are indented.</summary>
         private static void WriteFile(LogThreshold level, string tagged, bool always)
         {
-            TextLogWriter file = _file;
+            TextLogWriter file = _matchFile ?? _file;
             if (file == null)
             {
                 return;
@@ -214,7 +267,12 @@ namespace Nucleus.Core.Diagnostics
             Sb.Append(tagged);
             Sb.Replace("\r\n", "\n", start, Sb.Length - start);
             Sb.Replace("\n", "\n        ", start, Sb.Length - start);
-            file.Enqueue(Sb.ToString());
+            string line = Sb.ToString();
+            file.Enqueue(line);
+            if (!_hadMatch && StartupLines.Count < MaxStartupLines)
+            {
+                StartupLines.Add(line);
+            }
             if (level <= LogThreshold.Warning || always)
             {
                 file.Kick();

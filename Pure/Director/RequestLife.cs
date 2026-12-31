@@ -44,7 +44,7 @@ namespace Nucleus.Pure.Director
                 case MissionType.Sead:
                     return FlyingReason.GroundTarget;
                 case MissionType.Intercept:
-                    return Starts(taskId, "tbm:") || Starts(taskId, "awacs_") ? FlyingReason.AirTarget : FlyingReason.AirThreat;
+                    return Starts(taskId, "tbm:") || Starts(taskId, "awacs_") || RaidPolicy.IsRaid(taskId) ? FlyingReason.AirTarget : FlyingReason.AirThreat;
                 default:
                     return FlyingReason.Producer;
             }

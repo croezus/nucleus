@@ -35,6 +35,9 @@ namespace Nucleus.Pure.Risk
         public float Alr;
         public double MapX;
         public double MapZ;
+        /// <summary>SP1, a fighter: only as high as the line of sight needs, the risk read in the band of that height (<see cref="Bands"/>).</summary>
+        public bool PopUp;
+        public RiskBands Bands;
     }
 
     /// <summary>
@@ -62,6 +65,10 @@ namespace Nucleus.Pure.Risk
         private const double CloserWeight = 1.5;
         /// <summary>Metres of extra way accepted to go from a point at the ALR to one without risk.</summary>
         private const double RiskWeight = 20000.0;
+        /// <summary>The same for a forced point, from no risk to certain loss: the risk decides, the way only between near equals.</summary>
+        private const double ForcedRiskWeight = 200000.0;
+        /// <summary>A fighter climbs at least this high above the ground for its launch, m.</summary>
+        private const float PopUpMinAgl = 300f;
         /// <summary>A bot that goes in without seeing the radar turns back this far inside the point, and climbs this much more, m.</summary>
         public const float TurnBackMeters = 5000f;
         public const float TurnBackClimb = 1000f;
@@ -74,7 +81,12 @@ namespace Nucleus.Pure.Risk
         /// The point the bot is ready at soonest (the longer of the way there and the climb), less risk preferred, and closer (or further out without a
         /// <see cref="SeadPointQuery.CloseRange"/>); at 42-85 % of the range (65-85 %) and up to 60° off its own bearing. False = none is safe, inside the map and under the ceiling.
         /// </summary>
-        public static bool Find(in SeadPointQuery q, out SeadPoint best)
+        public static bool Find(in SeadPointQuery q, out SeadPoint best) => Search(in q, false, out best);
+
+        /// <summary>SP2: the least risky point with line of sight, whatever the ALR. False = none inside the map and under the ceiling.</summary>
+        public static bool FindForced(in SeadPointQuery q, out SeadPoint best) => Search(in q, true, out best);
+
+        private static bool Search(in SeadPointQuery q, bool forced, out SeadPoint best)
         {
             best = default;
             if (q.Grid == null || q.Dem == null || q.WeaponRange <= 0f)
@@ -96,13 +108,13 @@ namespace Nucleus.Pure.Risk
                     int step = (k + 1) / 2 * ((k & 1) == 1 ? 1 : -1);
                     double a = baseAngle + step * BearingStep;
                     var pos = new XZ(q.Target.X + radius * Math.Cos(a), q.Target.Z + radius * Math.Sin(a));
-                    if (!Evaluate(in q, pos, q.Alr, out SeadPoint p))
+                    if (!Evaluate(in q, pos, forced ? float.PositiveInfinity : q.Alr, out SeadPoint p))
                     {
                         continue;
                     }
-                    double cost = Math.Max(XZ.Distance(q.Self, pos), (p.Msl - q.SelfMsl) / ClimbSlope)
+                    double cost = Math.Max(XZ.Distance(q.Self, pos), (p.Msl - q.SelfMsl) / (q.PopUp ? SeadPopUp.ClimbSlope : ClimbSlope))
                         + (close ? (radius - q.CloseRange) * CloserWeight : (q.WeaponRange * Rings[0] - radius) * StandoffWeight)
-                        + (q.Alr > 0f ? p.Risk / q.Alr * RiskWeight : 0.0);
+                        + (forced ? p.Risk * ForcedRiskWeight : q.Alr > 0f ? p.Risk / q.Alr * RiskWeight : 0.0);
                     if (cost < bestCost - 1.0)
                     {
                         bestCost = cost;
@@ -121,17 +133,29 @@ namespace Nucleus.Pure.Risk
             {
                 return false;
             }
-            float risk = q.Grid.RiskAt(pos.X, pos.Z, RiskBands.General, q.Mask);
-            if (risk > maxRisk)
-            {
-                return false;
-            }
             float ground = q.Dem.SampleHeight(pos.X, pos.Z);
+            float risk = 0f;
+            if (!q.PopUp)
+            {
+                risk = q.Grid.RiskAt(pos.X, pos.Z, RiskBands.General, q.Mask);
+                if (risk > maxRisk)
+                {
+                    return false;
+                }
+            }
             float sight = q.Dem.MinVisibleHeight(q.Target.X, q.TargetMsl, q.Target.Z, pos.X, pos.Z) + SightMargin;
-            float msl = Math.Max(Math.Min(ground + q.GeneralRef, q.CeilingMsl), sight);
+            float msl = Math.Max(q.PopUp ? ground + PopUpMinAgl : Math.Min(ground + q.GeneralRef, q.CeilingMsl), sight);
             if (msl > q.CeilingMsl || msl > ground + q.GeneralTop)
             {
                 return false;
+            }
+            if (q.PopUp)
+            {
+                risk = q.Grid.RiskAt(pos.X, pos.Z, q.Bands.Of(msl - ground), q.Mask);
+                if (risk > maxRisk)
+                {
+                    return false;
+                }
             }
             point = new SeadPoint { Pos = pos, Msl = msl, Risk = risk, Distance = (float)XZ.Distance(pos, q.Target) };
             return true;

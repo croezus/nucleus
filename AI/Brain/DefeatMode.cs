@@ -64,8 +64,9 @@ namespace Nucleus.AI.Brain
             PilotBrain b = c.B;
             bool pullOut = StratobombMode.IsPullingOut(c);
             bool stratoDive = StratobombMode.IsInDive(b) || pullOut;
-            bool noBreak = pullOut || StratobombMode.IsReleasing(b);
-            if (BrainConfig.GunDefence.Value && BrainConfig.Guns.Value && !stratoDive && GunThreat(c))
+            bool attackRun = RaidControl.InAttackRun(c.Bot); // BZ2: nothing turns a raid away from its release
+            bool noBreak = pullOut || StratobombMode.IsReleasing(b) || attackRun;
+            if (BrainConfig.GunDefence.Value && BrainConfig.Guns.Value && !stratoDive && !attackRun && GunThreat(c))
             {
                 mask |= BrainModes.Bit(BrainMode.GunsDefence);
                 b.Reasons[(int)BrainMode.GunsDefence] = ReasonGun;
@@ -91,13 +92,13 @@ namespace Nucleus.AI.Brain
                             : ReasonMissile;
                     }
                 }
-                else if (!stratoDive && c.Now < b.DefeatHoldUntil)
+                else if (!stratoDive && !RaidControl.Pressing(c.Bot) && c.Now < b.DefeatHoldUntil)
                 {
                     mask |= BrainModes.Bit(BrainMode.MissileDefeat);
                     b.Reasons[(int)BrainMode.MissileDefeat] = ReasonHold;
                 }
             }
-            if (!stratoDive && (BrainConfig.AssumedShot.Value || BrainConfig.SpikeReaction.Value) && CheckReaction(c))
+            if (!stratoDive && !RaidControl.Pressing(c.Bot) && (BrainConfig.AssumedShot.Value || BrainConfig.SpikeReaction.Value) && CheckReaction(c))
             {
                 mask |= BrainModes.Bit(BrainMode.Threat);
                 b.Reasons[(int)BrainMode.Threat] = b.Reaction == Pure.Brain.ThreatReaction.SpikeBeam ? Spike : AssumedShot;
@@ -244,6 +245,18 @@ namespace Nucleus.AI.Brain
             if (dist < 3500f)
             {
                 b.DefeatHoldUntil = c.Now + Mathf.Min(1.5f, DefeatPlanner.ForgetSeconds(c.Skill));
+            }
+            if (RaidControl.Pressing(c.Bot))
+            {
+                t.LastDitch = false;
+                t.InCover = false;
+                float ramp = 0f;
+                if (!t.Radar)
+                {
+                    PilotProfile.TryGetIrRamp(m.GetWeaponInfo(), out ramp, out _);
+                }
+                ApplyDefeatCountermeasures(c, t, dist, tti, ramp);
+                return RaidControl.Press(c, mp, t.Radar);
             }
             DefenceTuning tuning = TacticsConfig.DefenceTuning;
 
@@ -573,7 +586,7 @@ namespace Nucleus.AI.Brain
                     bool hojHold = AirLoadouts.HomeOnJam(rInfo) && d > 6000f;
                     bool wantJam = TacticsConfig.Ecm.Value && !hojHold && DefeatPlanner.ShouldJam(arhPassive, d, tgo);
                     th.InNotch = DefeatPlanner.InNotch(c.Self, c.Vel, BrainContext.V(tm.GetEvasionPoint()), b.JamOwned);
-                    if (ReferenceEquals(th, primary) && th.Maneuver == DefenceManeuver.Beam)
+                    if (ReferenceEquals(th, primary) && th.Maneuver == DefenceManeuver.Beam && !RaidControl.Pressing(c.Bot))
                     {
                         wantJam = DefeatPlanner.JamOnBeam(wantJam, th.InNotch, tgo);
                     }

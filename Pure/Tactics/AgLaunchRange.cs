@@ -38,8 +38,11 @@ namespace Nucleus.Pure.Tactics
         public static float AradCloseMeters(float closeRange, float targetSamRange)
         {
             float keepOut = Math.Max(0f, targetSamRange) * AradSamMargin;
-            return closeRange <= 0f || keepOut > AradMaxCloseMeters ? 0f : Math.Max(closeRange, keepOut);
+            return closeRange <= 0f || OutrangesClosing(targetSamRange) ? 0f : Math.Max(closeRange, keepOut);
         }
+
+        /// <summary>SP2: a radar whose own missiles reach so far that closing in gains nothing (StratoLance).</summary>
+        public static bool OutrangesClosing(float targetSamRange) => targetSamRange * AradSamMargin > AradMaxCloseMeters;
 
         /// <summary>Whether to hold an ARAD and close in to <paramref name="closeMeters"/>: only while the risk here and ahead allows it.</summary>
         public static bool ShouldCloseInWithArad(float range, float closeMeters, float riskHere, float riskAhead, float alr)

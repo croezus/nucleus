@@ -134,7 +134,7 @@ namespace Nucleus.Patches
                 }
                 if (RiskRoutes.HoldsHigh(bot, ___aircraft, out float holdMsl, out float below))
                 {
-                    // Heavy SEAD: the band of the plan up to the launch, also after the route has ended.
+                    // Heavy SEAD: the band of the plan up to the launch, also after the route has ended. A fighter on SEAD: its pop-up (SP1).
                     ___followTerrain = false;
                     ___targetHeight = holdMsl - below;
                     return;
@@ -181,7 +181,7 @@ namespace Nucleus.Patches
                 }
                 hasGlideBomb &= !(ordered && bot.Route.OwnAltitude); // the plan sends a glide bomber low only when its own altitude is too hot
                 bool popUp = false;
-                if (hasTarget && (BrainConfig.LowAltPopUp == null || BrainConfig.LowAltPopUp.Value))
+                if (hasTarget && !RiskRoutes.LowToSeadPoint(bot) && (BrainConfig.LowAltPopUp == null || BrainConfig.LowAltPopUp.Value))
                 {
                     if (___targetObscured
                         && LowAltPolicy.PopUpForHidden(___targetDist, ___currentWeaponInfo != null ? ___currentWeaponInfo.targetRequirements.maxRange : 0f))

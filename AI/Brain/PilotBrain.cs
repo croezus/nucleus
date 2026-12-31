@@ -314,6 +314,7 @@ namespace Nucleus.AI.Brain
         public BvrState Bvr = new BvrState();
         public SeparateState Separate = new SeparateState();
         public EgressState Egress = new EgressState();
+        public readonly RaidState Raid = new RaidState();
         public FuelState Fuel = new FuelState();
         public DamageState Damage = new DamageState();
         public WvrState Wvr = new WvrState();

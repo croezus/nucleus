@@ -111,7 +111,7 @@ namespace Nucleus.AI.Risk
         public static bool Hot(BotState bot, FactionHQ hq, Unit target, out float risk)
         {
             risk = 0f;
-            if (!On || target == null || hq == null || !hq.TryGetKnownPosition(target, out GlobalPosition p))
+            if (!On || target == null || Brain.RaidControl.IsRaidTarget(bot, target) || hq == null || !hq.TryGetKnownPosition(target, out GlobalPosition p))
             {
                 return false;
             }

@@ -42,28 +42,28 @@ namespace Nucleus.Pure.Brain
 
         /// <summary>
         /// Climb angle (deg) a transport-like thrust-to-weight can sustain: <see cref="MinClimbDeg"/> up to 0.6 × corner speed, rising to
-        /// <see cref="MaxClimbDeg"/> at 1.1 ×. Never level or down: after takeoff the bot is under 100 m above the ground.
+        /// <paramref name="maxDeg"/> at 1.1 ×. Never level or down: after takeoff the bot is under 100 m above the ground.
         /// </summary>
-        public static float ClimbPitchDeg(float speed, float corner)
+        public static float ClimbPitchDeg(float speed, float corner, float maxDeg = MaxClimbDeg)
         {
             float safeCorner = corner > 60f ? corner : 160f;
             float t = (speed / safeCorner - 0.6f) / 0.5f;
-            return MinClimbDeg + (MaxClimbDeg - MinClimbDeg) * Math.Max(0f, Math.Min(1f, t));
+            return MinClimbDeg + (maxDeg - MinClimbDeg) * Math.Max(0f, Math.Min(1f, t));
         }
 
         /// <summary>
         /// The hold altitude (m AGL) without a steep zoom: near the ground vanilla's terrain following steers at the hold altitude a short
         /// way ahead, so a station height of 7600 m commanded 83°. A lower <paramref name="height"/> is unchanged.
         /// </summary>
-        public static float ClimbHold(float height, float radarAlt, float speed, float corner, float gLimit)
+        public static float ClimbHold(float height, float radarAlt, float speed, float corner, float gLimit, float maxDeg = MaxClimbDeg)
         {
-            return Math.Min(height, StratobombLogic.ClimbHoldAgl(radarAlt, ClimbPitchDeg(speed, corner), speed, gLimit));
+            return Math.Min(height, StratobombLogic.ClimbHoldAgl(radarAlt, ClimbPitchDeg(speed, corner, maxDeg), speed, gLimit));
         }
 
         /// <summary>The same limit for a destination flown to directly: lowers it to the climb angle, never raises it.</summary>
-        public static Vec3 ClimbPoint(Vec3 self, Vec3 goal, float speed, float corner)
+        public static Vec3 ClimbPoint(Vec3 self, Vec3 goal, float speed, float corner, float maxDeg = MaxClimbDeg)
         {
-            float top = self.Y + (goal - self).Flat.Length * (float)Math.Tan(ClimbPitchDeg(speed, corner) * Math.PI / 180.0);
+            float top = self.Y + (goal - self).Flat.Length * (float)Math.Tan(ClimbPitchDeg(speed, corner, maxDeg) * Math.PI / 180.0);
             return goal.Y > top ? new Vec3(goal.X, top, goal.Z) : goal;
         }
 

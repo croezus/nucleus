@@ -48,7 +48,7 @@ namespace Nucleus.AI.Risk
         public double AradsAt = double.NegativeInfinity;
         public bool ForceVeryHighAlt => FlyBand == RiskBands.VeryHigh;
 
-        /// <summary>Launch points of a heavy SEAD aircraft: for its assigned radar, and for the target vanilla attacks.</summary>
+        /// <summary>Launch points of a SEAD aircraft: for its assigned radar, and for the target vanilla attacks.</summary>
         public readonly SeadPointState SeadTask = new SeadPointState();
         public readonly SeadPointState SeadAttack = new SeadPointState();
 
@@ -149,6 +149,13 @@ namespace Nucleus.AI.Risk
         public bool GaveUp;
         /// <summary>Added to the point's altitude after the radar was not seen from it, m.</summary>
         public float ExtraMsl;
+        /// <summary>SP2: no point is under the ALR, this is the least risky one; it is flown to and fired from all the same.</summary>
+        public bool Forced;
+        /// <summary>Traced already: no point anywhere, too high for the engines.</summary>
+        public bool Unreachable;
+        public double GaveUpAt = double.NegativeInfinity;
+        /// <summary>SP1: the pop-up of a fighter.</summary>
+        public readonly SeadPopUp PopUp = new SeadPopUp();
 
         public void Clear()
         {
@@ -160,6 +167,10 @@ namespace Nucleus.AI.Risk
             WaitSince = double.NaN;
             GaveUp = false;
             ExtraMsl = 0f;
+            Forced = false;
+            Unreachable = false;
+            GaveUpAt = double.NegativeInfinity;
+            PopUp.Reset();
         }
     }
 
@@ -249,6 +260,10 @@ namespace Nucleus.AI.Risk
             {
                 return RiskBands.General;
             }
+            if (PoppedUp(bot) != null)
+            {
+                return RiskConfig.Bands.Of(aircraft.radarAlt);
+            }
             if (AltitudeOrdered(bot))
             {
                 return r.FlyBand == RiskBands.Nap && !CanNap(bot, aircraft) ? RiskBands.Low : r.FlyBand;
@@ -289,9 +304,107 @@ namespace Nucleus.AI.Risk
             Pure.Director.Assignment task = DirectorConfig.On ? bot.Assignment : null;
             Aircraft aircraft = bot.Aircraft;
             return RiskConfig.HighSead != null && RiskConfig.HighSead.Value && task != null && !task.Stratobomb
+                && task.Raid == Pure.Director.RaidKind.None // a raid goes in low
                 && task.Role == Pure.Director.MissionType.Sead && aircraft != null
                 && AltBandPolicy.IsHighSead(bot.IsPlane, true, AradsLeft(bot.Route, aircraft), aircraft.maxRadius);
         }
+
+        /// <summary>A fighter on SEAD with anti-radar missiles of <paramref name="range"/>: low to its launch point, up, salvo, down (SP1).</summary>
+        private static bool PopUpSead(BotState bot, float range)
+        {
+            Pure.Director.Assignment task = DirectorConfig.On ? bot.Assignment : null;
+            Aircraft aircraft = bot.Aircraft;
+            return RiskConfig.SeadPopUp != null && RiskConfig.SeadPopUp.Value && task != null && !task.Stratobomb
+                && task.Role == Pure.Director.MissionType.Sead && aircraft != null
+                && SeadPopUp.Applies(bot.IsPlane, true, AradsLeft(bot.Route, aircraft), range, aircraft.maxRadius);
+        }
+
+        /// <summary>The launch point of a fighter that climbs to it or shoots from its height now; null = it is low.</summary>
+        private static SeadPointState PoppedUp(BotState bot)
+        {
+            SeadPointState s = bot.Route.SeadAttack;
+            return s.Valid && s.PopUp.HoldsHeight && Time.timeSinceLevelLoad - s.UsedAt <= SeadPointAttackSeconds
+                && bot.Assignment != null && bot.Assignment.Role == Pure.Director.MissionType.Sead ? s : null;
+        }
+
+        /// <summary>Whether a fighter climbs to its launch height or holds it now.</summary>
+        public static bool IsPoppedUp(BotState bot) => PoppedUp(bot) != null;
+
+        /// <summary>A fighter still low on its way to its launch point: vanilla's own climb to a hidden target would come far too early.</summary>
+        public static bool LowToSeadPoint(BotState bot)
+        {
+            SeadPointState s = bot.Route.SeadAttack;
+            return s.Valid && s.PopUp.Phase == SeadPopUpPhase.Approach && Time.timeSinceLevelLoad - s.UsedAt <= SeadPointAttackSeconds;
+        }
+
+        /// <summary>The salvo is out: the fighter goes down again. A later attack starts with a new approach.</summary>
+        public static void EndPopUp(BotState bot)
+        {
+            if (bot.Route.SeadAttack.PopUp.Phase != SeadPopUpPhase.Off)
+            {
+                bot.Route.SeadAttack.PopUp.Leave();
+            }
+        }
+
+        /// <summary>SP2: the assigned radar outranges every way in, and the bot goes to its least risky launch point all the same.</summary>
+        public static bool ForcedSead(BotState bot, uint targetId)
+        {
+            SeadPointState s = bot.Route.SeadTask;
+            return s.Forced && s.Valid && SameSite(s.Target, targetId) && Time.timeSinceLevelLoad - s.UsedAt <= SeadPointTaskSeconds
+                && bot.Assignment != null && bot.Assignment.Role == Pure.Director.MissionType.Sead && AradsOf(bot) > 0;
+        }
+
+        /// <summary>Distance from the assigned radar to the launch point the bot works with, m; 0 = none.</summary>
+        public static float LaunchPointDistance(BotState bot)
+        {
+            SeadPointState s = RiskConfig.RoutingOn && AradsOf(bot) > 0 ? CurrentSeadPoint(bot) : null;
+            return s != null ? s.Point.Distance : 0f;
+        }
+
+        /// <summary>The task may name a StratoLance launcher, while the anti-radar missile goes at the radar truck beside it.</summary>
+        private static bool SameSite(uint a, uint b)
+        {
+            return a == b || (UnitRegistry.TryGetUnit(new PersistentID { Id = a }, out Unit ua) && UnitRegistry.TryGetUnit(new PersistentID { Id = b }, out Unit ub)
+                && ua != null && ub != null && Pure.Risk.SamBattery.SameSite(a, XzOf(ua), b, XzOf(ub)));
+        }
+
+        private static XZ XzOf(Unit u)
+        {
+            GlobalPosition p = u.GlobalPosition();
+            return new XZ(p.x, p.z);
+        }
+
+        /// <summary>
+        /// Reach of the air defence an anti-radar missile's target belongs to, m: its own missiles, or those of the launchers that a radar
+        /// truck guides (a truck has no weapon itself, its site on the risk map has).
+        /// </summary>
+        public static float SiteReach(FactionHQ hq, Unit target)
+        {
+            float reach = Director.TargetGate.SurfaceAdRange(target);
+            AdStation[] stations = target != null ? RiskMap.ThreatOf(hq, target.persistentID.Id)?.Stations : null;
+            for (int i = 0; stations != null && i < stations.Length; i++)
+            {
+                reach = Mathf.Max(reach, stations[i].Range);
+            }
+            return reach;
+        }
+
+        /// <summary>
+        /// Asked by the fire gate, while vanilla flies the attack and does not come back to <see cref="OnFlyToTarget"/>: keeps the launch height.
+        /// Distance from which a popped-up fighter fires whatever it could gain by closing in, m; 0 = it has not popped up at this target.
+        /// </summary>
+        public static float PopUpFireRange(BotState bot, uint targetId)
+        {
+            SeadPointState s = PoppedUp(bot);
+            if (s == null || s.Target != targetId)
+            {
+                return 0f;
+            }
+            s.UsedAt = Time.timeSinceLevelLoad;
+            return s.Point.Distance + PopUpFireMargin;
+        }
+
+        private const float PopUpFireMargin = 1500f;
 
         /// <summary>Anti-radar missiles still on board; counted once a second.</summary>
         private static int AradsLeft(RouteState r, Aircraft aircraft)
@@ -317,13 +430,21 @@ namespace Nucleus.AI.Risk
         }
 
         /// <summary>
-        /// Whether a <see cref="HighSead"/> aircraft holds a high band now, on its route and after it up to the launch, and at which altitude
-        /// (<paramref name="msl"/>; <paramref name="ground"/> = the terrain under it).
+        /// Whether a <see cref="HighSead"/> aircraft holds a high band now, on its route and after it up to the launch, or a fighter its launch
+        /// height (<see cref="SeadPopUp"/>), and at which altitude (<paramref name="msl"/>; <paramref name="ground"/> = the terrain under it).
         /// </summary>
         public static bool HoldsHigh(BotState bot, Aircraft aircraft, out float msl, out float ground)
         {
             msl = 0f;
             ground = 0f;
+            SeadPointState popped = RiskConfig.RoutingOn ? PoppedUp(bot) : null;
+            if (popped != null)
+            {
+                GlobalPosition at = aircraft.GlobalPosition();
+                ground = Terrain.TerrainMap.IsReady ? Terrain.TerrainMap.GroundAt(at.x, at.z) : 0f;
+                msl = popped.Point.Msl;
+                return true;
+            }
             int band = HoldsAtSeadPoint(bot) ? RiskBands.General : bot.Route.FlyBand;
             if (band < RiskBands.General || !RiskConfig.RoutingOn || !AltitudeOrdered(bot) || !HighSead(bot))
             {
@@ -340,7 +461,7 @@ namespace Nucleus.AI.Risk
             return true;
         }
 
-        // ---------------------------------------------------------------- launch point of a heavy SEAD aircraft (tracker #52)
+        // ---------------------------------------------------------------- launch point of a SEAD aircraft (tracker #52, SP1, SP2)
 
         private const double SeadPointRefreshSeconds = 10.0;
         /// <summary>A point nobody asked for this long is not flown to any more (the director asks once per tick).</summary>
@@ -368,7 +489,10 @@ namespace Nucleus.AI.Risk
             return !r.Active && r.FlyBand < RiskBands.General && RiskConfig.RoutingOn && CurrentSeadPoint(bot) != null && HighSead(bot);
         }
 
-        /// <summary>The launch point of a heavy SEAD aircraft for its assigned radar. False = none, or not such an aircraft.</summary>
+        /// <summary>
+        /// The launch point where a heavy SEAD aircraft waits for its assigned radar. False = none, or not such an aircraft: a fighter does not
+        /// wait at its point, and nobody at a forced one (SP2). Both are looked up here, so that <see cref="ForcedSead"/> knows the radar.
+        /// </summary>
         public static bool TrySeadPoint(BotState bot, uint radarId, XZ radar, float range, out XZ point)
         {
             point = default;
@@ -377,23 +501,24 @@ namespace Nucleus.AI.Risk
                 return false;
             }
             point = bot.Route.SeadTask.Point.Pos;
-            return true;
+            return !bot.Route.SeadTask.Forced && HighSead(bot);
         }
 
         /// <summary>Whether the bot still climbs at its launch point for this target instead of attacking it.</summary>
         public static bool WaitsAtSeadPoint(BotState bot, uint targetId)
         {
             SeadPointState s = bot.Route.SeadAttack;
-            return s.Valid && s.Target == targetId && !s.GoesIn && !s.GaveUp && ReferenceEquals(CurrentSeadPoint(bot), s) && HighSead(bot);
+            return s.Valid && s.Target == targetId && !s.GoesIn && !s.GaveUp && ReferenceEquals(CurrentSeadPoint(bot), s)
+                && (HighSead(bot) || s.PopUp.Phase == SeadPopUpPhase.Approach || s.PopUp.Phase == SeadPopUpPhase.Climb);
         }
 
-        /// <summary>The launch point a heavy SEAD aircraft works with now, and its radar. False = none, or not such an aircraft.</summary>
+        /// <summary>The launch point a heavy SEAD aircraft or a popped-up fighter works with now, and its radar. False = none.</summary>
         public static bool TryCurrentSeadPoint(BotState bot, out SeadPoint point, out uint targetId)
         {
             point = default;
             targetId = 0;
-            SeadPointState s = bot != null && bot.Aircraft != null && RiskConfig.RoutingOn && RiskConfig.SeadStandoffLaunch.Value && HighSead(bot)
-                ? CurrentSeadPoint(bot) : null;
+            SeadPointState s = bot != null && bot.Aircraft != null && RiskConfig.RoutingOn && RiskConfig.SeadStandoffLaunch.Value
+                ? HighSead(bot) ? CurrentSeadPoint(bot) : PoppedUp(bot) : null;
             if (s == null)
             {
                 return false;
@@ -416,7 +541,8 @@ namespace Nucleus.AI.Risk
         {
             Aircraft aircraft = bot.Aircraft;
             RiskGrid grid = RiskConfig.RoutingOn ? RiskMap.GridOf(aircraft.NetworkHQ) : null;
-            if (grid == null || !RiskConfig.SeadStandoffLaunch.Value || !Terrain.TerrainMap.IsReady || !HighSead(bot)
+            bool popUp = PopUpSead(bot, range);
+            if (grid == null || !RiskConfig.SeadStandoffLaunch.Value || !Terrain.TerrainMap.IsReady || !(popUp || HighSead(bot))
                 || !AttackCommit.IsStandoffArad(range, true))
             {
                 s.Valid = false;
@@ -428,9 +554,10 @@ namespace Nucleus.AI.Risk
                 s.Clear();
                 s.Target = targetId;
                 SeadPointState task = bot.Route.SeadTask;
-                if (!ReferenceEquals(s, task) && task.Valid && task.Target == targetId)
+                if (!ReferenceEquals(s, task) && task.Valid && SameSite(task.Target, targetId))
                 {
                     s.Point = task.Point; // the same radar: go on with the point it waits at
+                    s.Forced = task.Forced;
                     s.Valid = true;
                 }
             }
@@ -442,6 +569,7 @@ namespace Nucleus.AI.Risk
             s.At = now;
             GlobalPosition p = aircraft.GlobalPosition();
             float flameout = aircraft.definition != null ? Brain.EngineBook.Get(aircraft.definition).FlameoutAltitude : 0f;
+            float samRange = UnitRegistry.TryGetUnit(new PersistentID { Id = targetId }, out Unit radar) ? SiteReach(aircraft.NetworkHQ, radar) : 0f;
             var q = new SeadPointQuery
             {
                 Grid = grid,
@@ -452,27 +580,48 @@ namespace Nucleus.AI.Risk
                 Target = target,
                 TargetMsl = Terrain.TerrainMap.GroundAt(target.X, target.Z) + 5f,
                 WeaponRange = range,
-                CloseRange = Pure.Tactics.AgLaunchRange.AradCloseMeters(BrainConfig.AradCloseRange.Value,
-                    UnitRegistry.TryGetUnit(new PersistentID { Id = targetId }, out Unit radar) ? Director.TargetGate.SurfaceAdRange(radar) : 0f),
+                CloseRange = Pure.Tactics.AgLaunchRange.AradCloseMeters(BrainConfig.AradCloseRange.Value, samRange),
                 GeneralRef = RiskConfig.GeneralRef.Value,
                 GeneralTop = RiskConfig.GeneralTop.Value,
                 CeilingMsl = flameout > 1000f ? flameout - AltBandPolicy.DefaultFlameoutMarginMeters : RiskConfig.GeneralTop.Value,
                 Alr = AlrOf(bot),
                 MapX = MapInfo.SizeX,
                 MapZ = MapInfo.SizeZ,
+                PopUp = popUp,
+                Bands = RiskConfig.Bands,
             };
-            if (s.Valid && XZ.Distance(s.Point.Pos, target) <= range * 0.9
-                && SeadLaunchPoint.Evaluate(in q, s.Point.Pos, q.Alr * SeadLaunchPoint.KeepRiskFactor, out SeadPoint kept))
+            // A fighter that climbs or shoots keeps its point; a forced one is looked for again only while it is still low (a better one may open).
+            if (s.Valid && (!s.Forced || s.PopUp.HoldsHeight) && XZ.Distance(s.Point.Pos, target) <= range * 0.9
+                && SeadLaunchPoint.Evaluate(in q, s.Point.Pos, s.Forced ? float.PositiveInfinity : q.Alr * SeadLaunchPoint.KeepRiskFactor, out SeadPoint kept))
             {
                 s.Point = kept;
                 s.Point.Msl = Mathf.Min(kept.Msl + s.ExtraMsl, Mathf.Max(kept.Msl, q.CeilingMsl));
                 return true;
             }
+            bool had = s.Valid;
+            bool wasForced = s.Forced;
+            XZ old = s.Point.Pos;
             s.ExtraMsl = 0f;
+            s.Forced = false;
             s.Valid = SeadLaunchPoint.Find(in q, out s.Point);
-            if (s.Valid)
+            // SP2, the user's decision: at the assigned radar that outranges every way in the salvo is fired at any risk. In a raid at any radar.
+            if (!s.Valid && RiskConfig.SeadPopUp.Value && SameSite(bot.Assignment.TargetId, targetId)
+                && (Brain.RaidControl.OnSurfaceRaid(bot) || Pure.Tactics.AgLaunchRange.OutrangesClosing(samRange)))
             {
-                TraceSeadPoint(bot, s, "new", user, q.Self, target, p.y);
+                s.Forced = s.Valid = SeadLaunchPoint.FindForced(in q, out s.Point);
+                if (!s.Valid && !s.Unreachable)
+                {
+                    TraceSeadPoint(bot, s, "unreachable", user, q.Self, target, p.y); // too high for the engines everywhere
+                }
+                s.Unreachable = !s.Valid;
+            }
+            if (s.Valid && !(had && s.Forced && wasForced && XZ.Distance(old, s.Point.Pos) < 1.0))
+            {
+                if (!s.PopUp.GaveUp)
+                {
+                    s.PopUp.Reset(); // another point: low again on the way to it
+                }
+                TraceSeadPoint(bot, s, s.Forced ? "forced" : "new", user, q.Self, target, p.y);
             }
             return s.Valid;
         }
@@ -488,9 +637,28 @@ namespace Nucleus.AI.Risk
             destination = target;
             var t = new XZ(target.x, target.z);
             SeadPointState s = bot.Route.SeadAttack;
+            bool resumed = Time.timeSinceLevelLoad - s.UsedAt <= SeadPointAttackSeconds;
+            if (s.PopUp.GaveUp && Time.timeSinceLevelLoad - s.GaveUpAt > PopUpRetrySeconds)
+            {
+                s.GaveUp = false;
+                s.PopUp.Reset();
+            }
             if (!RefreshSeadPoint(bot, s, "attack", targetId, t, range) || s.GaveUp)
             {
                 return false;
+            }
+            if (PopUpSead(bot, range))
+            {
+                if (bot.Brain.Egress.Active)
+                {
+                    return false; // on its way out after a salvo: not up again yet
+                }
+                if (!resumed)
+                {
+                    s.PopUp.Reset(); // a new approach, for example after a missile defence
+                    s.GoesIn = false;
+                }
+                return PopUpWait(bot, aircraft, s, target, range, obscured, out destination);
             }
             GlobalPosition p = aircraft.GlobalPosition();
             var self = new XZ(p.x, p.z);
@@ -530,12 +698,87 @@ namespace Nucleus.AI.Risk
             var goal = new GlobalPosition((float)s.Point.Pos.X, s.Point.Msl, (float)s.Point.Pos.Z);
             if (Follow(bot, aircraft, goal, CheckpointKind.Launch, radius * 1.5f, UserStrike, out destination))
             {
+                GoOnThroughBlock(bot, s, goal, ref destination);
                 return true;
             }
             Pure.Tactics.Orbit.Point(self.X, self.Z, s.Point.Pos.X, s.Point.Pos.Z, radius, 40f, (bot.Id & 1) == 0, 1.5f, out double x, out double z);
             destination = new GlobalPosition((float)x, s.Point.Msl, (float)z);
             return true;
         }
+
+        /// <summary>SP2: a closed way does not stop the bot on its way to a forced point.</summary>
+        private static void GoOnThroughBlock(BotState bot, SeadPointState s, GlobalPosition goal, ref GlobalPosition destination)
+        {
+            if (s.Forced && bot.Route.Plan.Blocked)
+            {
+                destination = goal;
+                bot.Route.BlockedSince = double.NaN;
+            }
+        }
+
+        /// <summary>
+        /// SP1, a fighter: low along its route to the launch point, up just before it, then at that height toward the radar until vanilla fires
+        /// or the radar stays unseen for too long. False = fly to the target.
+        /// </summary>
+        private static bool PopUpWait(BotState bot, Aircraft aircraft, SeadPointState s, GlobalPosition target, float range, bool obscured,
+            out GlobalPosition destination)
+        {
+            destination = target;
+            var t = new XZ(target.x, target.z);
+            GlobalPosition p = aircraft.GlobalPosition();
+            var self = new XZ(p.x, p.z);
+            float toRadar = (float)XZ.Distance(self, t);
+            SeadPopUpPhase was = s.PopUp.Phase;
+            if (was == SeadPopUpPhase.Shoot && obscured && toRadar < s.Point.Distance - PopUpFirstStep - s.ExtraMsl * PopUpStepRatio)
+            {
+                // The game's own line of sight is stricter than the terrain grid: higher, without turning back.
+                s.ExtraMsl += SeadLaunchPoint.TurnBackClimb;
+                s.Point.Msl += SeadLaunchPoint.TurnBackClimb;
+            }
+            SeadPopUpPhase phase = s.PopUp.Next(new SeadPopUpInput
+            {
+                ToPoint = (float)XZ.Distance(self, s.Point.Pos),
+                ToRadar = toRadar,
+                PointDistance = s.Point.Distance,
+                SelfMsl = p.y,
+                NeedMsl = s.Point.Msl,
+                Seen = !obscured && toRadar <= range,
+                Now = Time.timeSinceLevelLoad,
+            });
+            if (phase != was && phase != SeadPopUpPhase.Approach)
+            {
+                TraceSeadPoint(bot, s, phase == SeadPopUpPhase.Climb ? "climb" : phase == SeadPopUpPhase.Shoot ? "go_in" : "timeout", "popup", self, t, p.y);
+            }
+            s.GoesIn = phase == SeadPopUpPhase.Shoot;
+            s.GaveUp = s.PopUp.GaveUp;
+            if (s.GaveUp)
+            {
+                s.GaveUpAt = Time.timeSinceLevelLoad;
+            }
+            if (phase == SeadPopUpPhase.Shoot || phase == SeadPopUpPhase.Off)
+            {
+                return false;
+            }
+            var goal = new GlobalPosition((float)s.Point.Pos.X, target.y, (float)s.Point.Pos.Z);
+            if (phase == SeadPopUpPhase.Climb)
+            {
+                // Straight on, never back to a point already passed.
+                destination = toRadar > s.Point.Distance && XZ.Distance(self, s.Point.Pos) > PopUpPointRadius ? goal : target;
+                return true;
+            }
+            if (Follow(bot, aircraft, goal, CheckpointKind.Launch, PopUpPointRadius, UserStrike, out destination))
+            {
+                GoOnThroughBlock(bot, s, goal, ref destination);
+            }
+            return true;
+        }
+
+        private const float PopUpPointRadius = 1500f;
+        /// <summary>A fighter that does not see the radar climbs more this far inside its point, then again after 1.5 m for each metre of the last step.</summary>
+        private const float PopUpFirstStep = 1000f;
+        private const float PopUpStepRatio = 1.5f;
+        /// <summary>After a pop-up without sight of the radar the next one is tried this much later, s.</summary>
+        private const double PopUpRetrySeconds = 60.0;
 
         private static void TraceSeadPoint(BotState bot, SeadPointState s, string action, string user, XZ self, XZ target, float alt)
         {
@@ -671,8 +914,9 @@ namespace Nucleus.AI.Risk
             return flameout > 1000f ? Math.Min(msl, flameout - AltBandPolicy.DefaultFlameoutMarginMeters) : msl;
         }
 
-        /// <summary>The steepest climb of <see cref="OnFlyToTarget"/> to a held band, as height over distance (8.5°).</summary>
+        /// <summary>The steepest climb of <see cref="OnFlyToTarget"/> to a held band, as height over distance (8.5°), and to a fighter's launch height (20°).</summary>
         private const float HoldClimbSlope = 0.15f;
+        private const float PopUpClimbSlope = 0.36f;
 
         /// <summary>
         /// Postfix of <c>AIPilotCombatModes.FlyToTarget(checkMode: true)</c>: steer to the next waypoint of a ground target's route. An
@@ -728,7 +972,7 @@ namespace Nucleus.AI.Risk
                 GlobalPosition sp = aircraft.GlobalPosition();
                 float dx = destination.x - sp.x;
                 float dz = destination.z - sp.z;
-                destination.y = Mathf.Min(msl, sp.y + Mathf.Sqrt(dx * dx + dz * dz) * HoldClimbSlope);
+                destination.y = Mathf.Min(msl, sp.y + Mathf.Sqrt(dx * dx + dz * dz) * (IsPoppedUp(bot) ? PopUpClimbSlope : HoldClimbSlope));
                 followTerrain = false;
             }
             if (RiskConfig.CheckpointsOn && BlockedSeconds(bot) > MaxStrikeBlockedSeconds)
@@ -1352,7 +1596,8 @@ namespace Nucleus.AI.Risk
             // Closed: air defence above the limit on the way, worse than where the bot already is. Home is always flown to.
             // r.Alr is the ALR, for an interceptor at most InterceptCoverLimit (IC1).
             float ahead = 0f;
-            if (kind != CheckpointKind.Home && kind != CheckpointKind.Egress && plan.Risk.Max > r.Alr)
+            // A raid goes on whatever the way costs; the director weighs it again (BZ2).
+            if (kind != CheckpointKind.Home && kind != CheckpointKind.Egress && plan.Risk.Max > r.Alr && !Brain.RaidControl.Active(bot))
             {
                 int flown = r.FlyBand >= 0 ? r.FlyBand : band;
                 RiskMask mask = MaskOf(bot, ignoreAir: true);
@@ -1728,6 +1973,14 @@ namespace Nucleus.AI.Risk
         /// </summary>
         public static bool TooHot(BotState bot, RiskGrid grid, Aircraft aircraft, Unit target, GlobalPosition targetPos, WeaponStation station)
         {
+            if (ForcedSead(bot, target.persistentID.Id) && IsArad(station.WeaponInfo))
+            {
+                return false; // SP2: fired at whatever the risk
+            }
+            if (Brain.RaidControl.IsRaidTarget(bot, target))
+            {
+                return false; // the risk was weighed before the raid was sent
+            }
             if (target.persistentID.Id == bot.Route.GivenUpTarget && Time.timeSinceLevelLoad < bot.Route.GivenUpUntil)
             {
                 return true; // its way stayed closed for MaxStrikeBlockedSeconds

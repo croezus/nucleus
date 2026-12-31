@@ -326,7 +326,7 @@ namespace Nucleus.Pure.Director
 
         private static bool Eligible(MissionRequest r, RequestQueue queue)
         {
-            if (r.Type != MissionType.Strike || r.TargetId == 0 || r.Stratobomb || IsDead(r) || r.State == RequestState.Done)
+            if (r.Type != MissionType.Strike || r.TargetId == 0 || r.Stratobomb || r.Raid || IsDead(r) || r.State == RequestState.Done)
             {
                 return false;
             }

@@ -10,7 +10,7 @@ namespace Nucleus
         public const string Name = "Project Nucleus";
 
         /// <summary>The only place the version is set; the csproj reads it from here. It changes only when the author asks for it.</summary>
-        public const string Version = "1.0.3";
+        public const string Version = "1.0.4";
 
         /// <summary>
         /// Version and commit of this dll, "0.22.10+079c40d1b2"; ".dirty" at the end = built with uncommitted changes in src, "+unknown" =

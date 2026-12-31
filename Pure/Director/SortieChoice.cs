@@ -69,6 +69,11 @@ namespace Nucleus.Pure.Director
         public bool NeedBmdLaser;
         /// <summary>With <see cref="NeedBmdLaser"/>: a weaker AWACS is there already, another one must not be launched.</summary>
         public bool LaserOnly;
+        /// <summary>A raid (<see cref="RaidPolicy"/>): flown only with a loadout composed for it.</summary>
+        public RaidKind Raid;
+        /// <summary>The dearest aircraft the target of the raid pays for, $M: from the stock, and bought for it (0 = none may be bought).</summary>
+        public float RaidMaxHull;
+        public float RaidMaxHullBought;
     }
 
     /// <summary>One way to launch a sortie: aircraft type, loadout (standard or composed for a role), airbase.</summary>
@@ -119,6 +124,8 @@ namespace Nucleus.Pure.Director
         public AirframeKinematics Kinematics;
         /// <summary>Loadout archetype tag (for composed variants and trace diagnostics).</summary>
         public LoadoutArchetype Archetype;
+        /// <summary>Price of the aircraft, $M, whether it is bought or not; set for the options of a raid.</summary>
+        public float Hull;
         /// <summary>Soft repeat-loadout multiplier in (0, 1] (0 = unset → 1.0).</summary>
         public float RecentFactor;
         /// <summary>Economic cost breakdown of this sortie option (hull purchase + replacement value + loadout cost).</summary>
@@ -803,6 +810,20 @@ namespace Nucleus.Pure.Director
             {
                 return 0f;
             }
+            if (RaidLoadout.IsRaid(so.Archetype) ? so.Archetype != RaidLoadout.For(sd.Raid) || sd.Raid == RaidKind.None : sd.Raid != RaidKind.None)
+            {
+                return 0f;
+            }
+            float raidFactor = 1f;
+            if (sd.Raid != RaidKind.None)
+            {
+                bool bought = so.Cost.HullPurchaseCost > 0.001f;
+                raidFactor = RaidLoadout.AircraftFactor(so.Hull, bought ? sd.RaidMaxHullBought : sd.RaidMaxHull, in so.Kinematics);
+                if (raidFactor <= 0f)
+                {
+                    return 0f;
+                }
+            }
             bool composedRoleMatch = !so.Composed || so.ComposedFor == sd.Role
                 || (sd.LaserBmd && so.ComposedFor == MissionType.Awacs);
             if (!composedRoleMatch || (so.ExternalForRequest && so.RequestId != sd.RequestId)
@@ -956,6 +977,8 @@ namespace Nucleus.Pure.Director
                 score *= worth;
                 quality *= worth;
             }
+            score *= raidFactor;
+            quality *= raidFactor;
             if (sd.PreferBmdLaser && so.Cap.HasBmdLaser)
             {
                 score *= BmdLaserPreference;

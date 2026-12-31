@@ -45,10 +45,7 @@ namespace Nucleus.AI.Director
             {
                 return false;
             }
-            // From the unit registry: an escorted HVT may be a player's aircraft, which BotRegistry does not know.
-            BotState lead = BotRegistry.FindById(a.LeadId);
-            if ((lead == null || !lead.DeathReported)
-                && UnitRegistry.TryGetUnit(new PersistentID { Id = a.LeadId }, out Unit leadUnit) && leadUnit != null && !leadUnit.disabled)
+            if (EscortWard.TryLead(a, out Unit leadUnit))
             {
                 GlobalPosition p = leadUnit.GlobalPosition();
                 leadPos = new Pure.Risk.XZ(p.x, p.z);
@@ -156,7 +153,7 @@ namespace Nucleus.AI.Director
             bool isIntercept = bot.Assignment.Role == MissionType.Intercept;
             // 0.20.4: hold short of known air defence if the assigned anchor became hotter than the bot's ALR (e.g. TargetGate rejected TooHot).
             // Skip SafeAnchor for air-to-air Intercept (except LaserBmd AWACS hulls) so interceptors are not clamped at map borders or held short of moving bandits.
-            if ((!isIntercept || isLaserBmd) && RiskRoutes.SafeAnchor(bot, aircraft, anchor, AnchorKind, out GlobalPosition safe))
+            if ((!isIntercept || isLaserBmd) && !AI.Brain.RaidControl.Active(bot) && RiskRoutes.SafeAnchor(bot, aircraft, anchor, AnchorKind, out GlobalPosition safe))
             {
                 anchor = new GlobalPosition(safe.x, orbitY, safe.z);
             }

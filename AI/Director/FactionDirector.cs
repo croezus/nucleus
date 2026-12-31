@@ -93,6 +93,17 @@ namespace Nucleus.AI.Director
             public double SalvoLatestLaunchAt = double.NaN;
             public readonly Pure.Tactics.SalvoPlanResult SalvoPlan = new Pure.Tactics.SalvoPlanResult();
             public readonly HashSet<uint> SalvoFiredBots = new HashSet<uint>();
+
+            // Raid: where its first aircraft came from, the chance to get there as last estimated, and whether a weapon was released.
+            public XZ RaidOrigin;
+            public float RaidReach;
+            public bool RaidReleased;
+            /// <summary>Two aircraft on a surface target: how they go in, their entry points (as <see cref="Members"/> by id) and since when.</summary>
+            public RaidPairPlan RaidPair;
+            public uint RaidFirst;
+            public XZ RaidEntryFirst;
+            public XZ RaidEntrySecond;
+            public double RaidBeganAt = double.NaN;
         }
 
         internal sealed class DirectorState
@@ -165,6 +176,10 @@ namespace Nucleus.AI.Director
             public readonly Dictionary<uint, XZ> MissileAims = new Dictionary<uint, XZ>(16);
             /// <summary>Recent route checks of enemy HVTs by unit id.</summary>
             public readonly Dictionary<uint, HvtRoute> HvtRoutes = new Dictionary<uint, HvtRoute>(8);
+            /// <summary>Last evaluation of a raid by target, and the raids that failed.</summary>
+            public readonly Dictionary<uint, RaidEval> RaidEvals = new Dictionary<uint, RaidEval>(8);
+            public readonly RaidMemory RaidMemory = new RaidMemory();
+            public readonly List<RaidShot> RaidShots = new List<RaidShot>(2);
         }
 
         private struct Known
@@ -328,6 +343,7 @@ namespace Nucleus.AI.Director
                 || r.TaskId.StartsWith("awacs_intercept:", StringComparison.Ordinal)
                 || r.TaskId.StartsWith("intercept:rear:", StringComparison.Ordinal)
                 || HvtPolicy.IsEscort(r.TaskId)
+                || r.Raid
                 || isTbm);
             if (count <= 0 || (!immediate && now - r.CreatedAt < MinDemandAge))
             {
@@ -367,7 +383,10 @@ namespace Nucleus.AI.Director
                 HoldPurchase = (forSlot || (!immediate && now - r.CreatedAt < EconomyConfig.PurchaseMinRequestAge)) // a slot is worth no hull
                     && DirectorEconomy.GetCachedContext(s.Hq).Posture != BudgetPosture.Flush,
                 VolleyIncome = volleyIncome,
-                EstimatedLossProb = EstimateLossProb(r, in tp, role),
+                EstimatedLossProb = r.Raid ? r.RaidLoss : EstimateLossProb(r, in tp, role),
+                Raid = r.Raid ? r.RaidKind : RaidKind.None,
+                RaidMaxHull = r.Raid ? RaidHullLimit(s, r, bought: false) : 0f,
+                RaidMaxHullBought = r.Raid ? RaidHullLimit(s, r, bought: true) : 0f,
                 StandoffLossProb = role == MissionType.Strike
                     ? 0.08f + (EnemyAirNear(r.TargetPos, DirectorConfig.EscortThreatRadius.Value) > 0 ? 0.14f : 0f) : 0f,
                 RequireLongAa = r.AwacsHunt && role == MissionType.Intercept,
@@ -981,6 +1000,10 @@ namespace Nucleus.AI.Director
                         pkg.Members.RemoveAt(k);
                     }
                 }
+                if (pkg.Request.Raid)
+                {
+                    OnRaidOut(States[i], pkg, bot, bot.DeathReported || string.Equals(reason, "death", StringComparison.OrdinalIgnoreCase), reason);
+                }
                 if (a.Stratobomb && (bot.DeathReported || string.Equals(reason, "death", StringComparison.OrdinalIgnoreCase)))
                 {
                     States[i].LastStratobombLossAt = Time.timeSinceLevelLoad;
@@ -1051,6 +1074,7 @@ namespace Nucleus.AI.Director
             yield return PerfStage.DirectorDefence;
             ProduceHvtEscorts(s, now);
             ProduceHvtIntercepts(s, now);
+            ProduceRaids(s, now); // last of the producers: it takes what the ordinary ones could not
             yield return PerfStage.DirectorStanding;
             KeepFlyingRequests(s); // before the standing tasks, which look at what is still being flown
             ProduceStanding(s, now);
@@ -1143,6 +1167,10 @@ namespace Nucleus.AI.Director
         /// <summary>The producer of this request is enabled: switching one off live still calls its sorties back.</summary>
         private static bool ProducerOn(MissionRequest r)
         {
+            if (r.Raid)
+            {
+                return DirectorConfig.RaidsOn;
+            }
             switch (r.Type)
             {
                 case MissionType.Sead:
@@ -1314,6 +1342,7 @@ namespace Nucleus.AI.Director
 
         private static void TraceRelease(DirectorState s, BotState bot, Assignment a, string reason)
         {
+            Remember(bot, a, reason);
             var e = TraceEvent.Of(Subsystem.Director, TraceKind.DirRelease);
             e.A = MissionTypes.Name(a.Role);
             e.B = reason;
@@ -1325,6 +1354,23 @@ namespace Nucleus.AI.Director
             LogDecision(s, DecisionCategory.Release, DecisionTone.Neutral, a.RequestId, a.PackageId, bot != null ? bot.Id : 0,
                 (bot != null ? bot.Label : "Bot") + " released (" + reason + ")",
                 MissionTypes.Name(a.Role) + " Pkg #" + a.PackageId);
+        }
+
+        /// <summary>What a released bot takes with it to its next task.</summary>
+        private static void Remember(BotState bot, Assignment a, string reason)
+        {
+            if (bot == null || bot.Aircraft == null || bot.DeathReported)
+            {
+                return;
+            }
+            if (a.Role == MissionType.Sead && RiskRoutes.AradsOf(bot) > 0)
+            {
+                bot.KeepForSeadUntil = Time.timeSinceLevelLoad + KeepForSeadSeconds;
+            }
+            if (RefusedRequests.Counts(reason))
+            {
+                bot.Refused.Add(a.RequestId, Time.timeSinceLevelLoad + RefusedRequests.DefaultSeconds);
+            }
         }
 
         /// <summary>One <c>dir_obj</c> event when an objective's (targets, known) pair changes.</summary>

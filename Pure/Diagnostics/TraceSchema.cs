@@ -216,8 +216,9 @@ namespace Nucleus.Pure.Diagnostics
                 f: new[] { "x", "z" });
             t[(int)TraceKind.DirReport] = new TraceSchema("dir_report", a: "state", b: "launcher", i0: "tgt", i1: "req",
                 f: new[] { "dist" });
-            t[(int)TraceKind.DirCheck] = new TraceSchema("dir_check", a: "verdict", b: "reason", i0: "req", i1: "threat",
-                f: new[] { "routeMax", "ringRisk", "routeSup", "ringSup", "alr", "risk", "residual", "range", "sup", "ms" });
+            t[(int)TraceKind.DirCheck] = new TraceSchema("dir_check", a: "verdict", b: "reason", c: "stage", i0: "req", i1: "threat",
+                // stage: plan = from the nearest free aircraft or airbase, reassign / recheck = from the aircraft own. weapon: its range, x / z: the start point.
+                f: new[] { "routeMax", "ringRisk", "routeSup", "ringSup", "alr", "risk", "residual", "range", "sup", "ms", "own", "weapon", "band", "x", "z" });
             t[(int)TraceKind.DirPackage] = new TraceSchema("dir_package", a: "event", b: "roles", c: "slots", i0: "pkg", i1: "req",
                 f: new[] { "members", "x", "z", "eta", "age", "pushIn", "rx", "rz" });
             t[(int)TraceKind.DirAssign] = new TraceSchema("dir_assign", a: "role", b: "phase", i0: "pkg", i1: "tgt",
@@ -353,6 +354,7 @@ namespace Nucleus.Pure.Diagnostics
             // state = on / end (out of reach or nobody asks) / lost (the jammer is gone or goes home); dist = its orbit to the radar.
             t[(int)TraceKind.JamCover] = new TraceSchema("jam_cover", a: "state", i0: "tgt", i1: "req", f: new[] { "dist" });
             // action = move (every new point), stay (threat, but no better point), back; dist = threat to the normal orbit, shift = orbit moved by, gap = threat to the orbit now.
+            t[(int)TraceKind.EscortLeash] = new TraceSchema("escort_leash", a: "action", i0: "ward", i1: "tgt", f: new[] { "wardDist", "tgtDist", "tgtWardDist" });
             t[(int)TraceKind.AwacsStandoff] = new TraceSchema("awacs_standoff", a: "action", i0: "threat", i1: "station", f: new[] { "dist", "shift", "gap" });
             // action = move / stay (no point, or the orbit is out of range) / deep / unknown (position of the jammer) / back; sinceJam = s since the radar was last blind.
             t[(int)TraceKind.AwacsJam] = new TraceSchema("awacs_jam", a: "action", b: "change", i0: "jammer", i1: "station",
@@ -409,6 +411,12 @@ namespace Nucleus.Pure.Diagnostics
             // them with a parachute; dist = landing point to the target; tti = time to impact, none without a missile.
             t[(int)TraceKind.CargoEmergency] = new TraceSchema("cargo_emergency", a: "action", b: "cause", c: "detail", i0: "need", i1: "left", i2: "chutes",
                 f: new[] { "ralt", "vy", "speed", "dist", "tti", "detached" });
+            // action = allow / refuse (of an evaluation, when the answer changes) / plan / pair (reason pincer or decoy) / press (the final attack
+            // begins) / release (first weapon) / kill (the target died within 90 s of it) / abort / end; reach = chance to get to the release point; value = price of the target as it counts; cost = average loss ($M) of the
+            // aircraft that flies (price hull); ratio = average gain over cost; maxHull = dearest aircraft it is worth; worstAt = m flown to the
+            // most dangerous place before the release.
+            t[(int)TraceKind.Raid] = new TraceSchema("raid", a: "action", b: "kind", c: "reason", i0: "req", i1: "tgt",
+                f: new[] { "reach", "pk", "value", "cost", "ratio", "dist", "loss", "hull", "maxHull", "worstAt" });
             return t;
         }
     }

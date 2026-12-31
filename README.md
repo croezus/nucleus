@@ -109,7 +109,7 @@ Feedback is HIGHLY IN NEED! Not just in bugs, but also general! Here's how you
 
 1. Press Ctrl + Shift + B to create a bookmark. This creates a reference point in the logs for a specific unit at a specific time. Remember the bookmark number, or open the debug overlay (Ctrl + Shift + B) and go to system to view your previously made bookmarks.
 2. Open an issue with the version, the mission, what you saw and what you expected for bugs, or in general what feedback you would like to provide! Remember to attach the bookmark number!
-3. Attach the files of that match from `BepInEx/Nucleus logs/logs` (sort by date; zip them). In multiplayer the useful files are the ones of the host or server. They can contain player names.
+3. Zip the folder of that match from `BepInEx/Nucleus logs/logs` (its name is the date and the mission) and attach it. In multiplayer the useful folder is the one of the host or server. The files can contain player names.
 
 To turn the recording off, set `Trace / Enabled` and `Recorder / Enabled` to `false`.
 

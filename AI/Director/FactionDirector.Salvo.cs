@@ -30,7 +30,7 @@ namespace Nucleus.AI.Director
         {
             bool enabled = DirectorConfig.CoordinatedSalvo == null || DirectorConfig.CoordinatedSalvo.Value;
             MissionRequest r = pkg.Request;
-            if (!enabled || (r.Type != MissionType.Sead && r.Type != MissionType.Strike) || r.Stratobomb)
+            if (!enabled || (r.Type != MissionType.Sead && r.Type != MissionType.Strike) || r.Stratobomb || r.Raid)
             {
                 if (pkg.SalvoState != SalvoState.None)
                 {

@@ -37,6 +37,8 @@ namespace Nucleus.Pure.Director
 
         public bool IsAwacs;
         public bool IsStratobomb;
+        /// <summary>Flies a raid: it ends that first.</summary>
+        public bool IsRaid;
         public bool IsBusyInCombat;
         public bool ShouldRtb;
         public bool CommittedOnFinal;
@@ -45,6 +47,10 @@ namespace Nucleus.Pure.Director
         public double LastReassignedAt;
         public double AssignedAt;
         public float DwellSeconds;
+        /// <summary>PC1: the dwell between two tasks of the same attack role, s.</summary>
+        public float SameRoleDwellSeconds;
+        /// <summary>The aircraft still has the weapons of its current attack role.</summary>
+        public bool SurfaceStoresLeft;
         public float PriorityRatio;
     }
 
@@ -55,6 +61,8 @@ namespace Nucleus.Pure.Director
     public static class ReassignPolicy
     {
         public const float DefaultDwellSeconds = 25f;
+        /// <summary>PC1: a loaded striker or SEAD aircraft keeps its task this long before it gets another of the same kind.</summary>
+        public const float DefaultSameRoleDwellSeconds = 120f;
         public const float StandingDwellSeconds = 5f;
         public const float DefaultPriorityRatio = 1.35f;
 
@@ -63,7 +71,7 @@ namespace Nucleus.Pure.Director
 
         public static bool CanPreempt(in ReassignCheckInput inp)
         {
-            if (inp.NewIsStanding || inp.IsStratobomb || inp.IsBusyInCombat || inp.ShouldRtb || inp.CommittedOnFinal)
+            if (inp.NewIsStanding || inp.IsStratobomb || inp.IsRaid || inp.IsBusyInCombat || inp.ShouldRtb || inp.CommittedOnFinal)
             {
                 return false;
             }
@@ -111,6 +119,11 @@ namespace Nucleus.Pure.Director
                 : capUrgentRearIntercept || capUrgentHvtEscort
                     ? 8f
                     : Math.Max(5f, inp.DwellSeconds > 0f ? inp.DwellSeconds : DefaultDwellSeconds);
+            if (!inp.CurrentIsStanding && inp.SurfaceStoresLeft && inp.NewRole == inp.CurrentRole
+                && (inp.CurrentRole == MissionType.Strike || inp.CurrentRole == MissionType.Sead))
+            {
+                minDwell = Math.Max(minDwell, inp.SameRoleDwellSeconds); // PC1: 11 strike tasks for one aircraft, none flown to the end
+            }
             if (since < minDwell)
             {
                 return false;

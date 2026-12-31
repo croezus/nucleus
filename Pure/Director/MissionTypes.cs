@@ -151,6 +151,11 @@ namespace Nucleus.Pure.Director
         /// <summary>High-altitude stealth stratobombing assignment (solo internal-bay strike).</summary>
         public bool Stratobomb;
 
+        /// <summary>A deliberately risky attack on <see cref="TargetId"/> (<see cref="RaidPolicy"/>), <see cref="RaidKind.None"/> = an ordinary task.</summary>
+        public RaidKind Raid;
+        /// <summary>When it first released a weapon at the target of its raid, NaN = not yet.</summary>
+        public double RaidReleasedAt = double.NaN;
+
         /// <summary>Dedicated high-altitude Scimitar hunter assignment against an enemy AWACS.</summary>
         public bool AwacsHunt;
 

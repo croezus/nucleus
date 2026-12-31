@@ -1111,6 +1111,9 @@ namespace Nucleus.AI.Director
             return AllowsUnit(bot, grid, assignment, selfXZ, target, pos, isAir);
         }
 
+        /// <summary>In the final attack of a raid only an aircraft this close is shot at, m.</summary>
+        internal const float RaidSelfDefenceRange = 2500f;
+
         private static bool AllowsUnit(BotState bot, RiskGrid grid, Assignment a, XZ selfXZ, Unit target, GlobalPosition pos, bool isAir)
         {
             var tXZ = new XZ(pos.x, pos.z);
@@ -1118,6 +1121,14 @@ namespace Nucleus.AI.Director
 
             bool awacsHuntTarget = a != null && a.AwacsHunt && a.TargetId == target.persistentID.Id
                 && bot.Aircraft != null && CapabilityReader.Of(bot.Aircraft).LongAaStores > 0;
+            if (Brain.RaidControl.IsRaidTarget(bot, target))
+            {
+                return true;
+            }
+            if (Brain.RaidControl.OnSurfaceRaid(bot) && (!isAir || (Brain.RaidControl.Pressing(bot) && dist > RaidSelfDefenceRange)))
+            {
+                return false; // one pass at one target
+            }
             if (!awacsHuntTarget && grid != null && isAir && dist > SamCoverMinRange && SamCover.Hot(bot, grid, pos, target.radarAlt, out _))
             {
                 return false;
@@ -1154,31 +1165,7 @@ namespace Nucleus.AI.Director
                     {
                         return false;
                     }
-                    if (a.Phase == AssignmentPhase.Ingress)
-                    {
-                        // 0.22.9: while still en route to Rendezvous to join Lead, only engage close self-defence threats
-                        // or bandits directly threatening Lead (<= 20 km) so Escort does not wander 30 km off-course before forming up.
-                        if (dist <= DirectorConfig.SelfDefenceRadius.Value)
-                        {
-                            return true;
-                        }
-                        if (a.LeadId != 0)
-                        {
-                            BotState lb = BotRegistry.FindById(a.LeadId);
-                            if (lb != null && lb.Aircraft != null && !lb.DeathReported)
-                            {
-                                GlobalPosition lp = lb.Aircraft.GlobalPosition();
-                                if (XZ.Distance(tXZ, new XZ(lp.x, lp.z)) <= 20000.0)
-                                {
-                                    return true;
-                                }
-                            }
-                        }
-                        return false;
-                    }
-                    return !a.HasAnchor
-                        || XZ.Distance(tXZ, a.Anchor) <= DirectorConfig.EscortTether.Value
-                        || dist <= DirectorConfig.SelfDefenceRadius.Value;
+                    return EscortWard.Allows(bot, target, pos);
 
                 case MissionType.Strike:
                     if (!isAir && OnIngress(a))

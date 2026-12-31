@@ -58,6 +58,7 @@ namespace Nucleus.Core
         public static ConfigEntry<bool> AllowReassign;
         public static ConfigEntry<bool> HullValueRisk;
         public static ConfigEntry<float> ReassignDwellSeconds;
+        public static ConfigEntry<float> SameRoleDwellSeconds;
         public static ConfigEntry<float> ReassignPriorityRatio;
 
         public static ConfigEntry<float> AlrStrike;
@@ -110,6 +111,18 @@ namespace Nucleus.Core
         public static ConfigEntry<int> HvtMaxIntercepts;
         public static ConfigEntry<float> HvtInterceptReach;
         public static ConfigEntry<float> HvtInterceptAlr;
+        public static ConfigEntry<bool> RaidsEnabled;
+        public static ConfigEntry<int> RaidMaxActive;
+        public static ConfigEntry<int> RaidMaxAircraft;
+        public static ConfigEntry<float> RaidMinReach;
+        public static ConfigEntry<float> RaidMinReturn;
+        public static ConfigEntry<float> RaidMinReturnBought;
+        public static ConfigEntry<bool> RaidAllowPurchase;
+        public static bool RaidsOn => RaidsEnabled != null && RaidsEnabled.Value && RaidMaxActive.Value > 0;
+        public static Pure.Director.RaidTuning RaidTuning => new Pure.Director.RaidTuning
+        {
+            MinReach = RaidMinReach.Value, MinReturn = RaidMinReturn.Value, MinReturnBought = RaidMinReturnBought.Value,
+        };
         public static ConfigEntry<bool> AwacsCounterEnabled;
         public static ConfigEntry<int> AwacsHuntMaxFlights;
         public static ConfigEntry<float> AwacsJamPriority;
@@ -158,6 +171,8 @@ namespace Nucleus.Core
         public static ConfigEntry<float> SeadLead;
         public static ConfigEntry<float> SelfDefenceRadius;
         public static ConfigEntry<float> EscortTether;
+        public static ConfigEntry<float> EscortLeash;
+        public static ConfigEntry<float> EscortBreakOff;
         public static ConfigEntry<bool> EscortFormUp;
         public static ConfigEntry<float> EscortFormUpRadius;
         public static ConfigEntry<float> EscortFormUpMaxWait;
@@ -313,6 +328,9 @@ namespace Nucleus.Core
                 + "to higher-priority requests when their remaining loadout and fuel fit.");
             ReassignDwellSeconds = cfg.Bind(s, "ReassignDwellSeconds", ReassignPolicy.DefaultDwellSeconds,
                 new ConfigDescription("Minimum seconds a bot stays on a non-standing package before it may be reassigned.", new AcceptableValueRange<float>(5f, 300f)));
+            SameRoleDwellSeconds = cfg.Bind(s, "SameRoleDwellSeconds", ReassignPolicy.DefaultSameRoleDwellSeconds,
+                new ConfigDescription("Minimum seconds a strike or SEAD aircraft that still has its weapons stays on its task before it may be given another of the same kind.",
+                    new AcceptableValueRange<float>(5f, 600f)));
             ReassignPriorityRatio = cfg.Bind(s, "ReassignPriorityRatio", ReassignPolicy.DefaultPriorityRatio,
                 new ConfigDescription("Minimum priority ratio for preempting an active non-standing package.", new AcceptableValueRange<float>(1.1f, 3.0f)));
 
@@ -447,6 +465,23 @@ namespace Nucleus.Core
             HvtInterceptAlr = cfg.Bind(hvt, "InterceptAlr", Pure.Director.HvtPolicy.DefaultInterceptAlr,
                 new ConfigDescription("Highest known air-defence risk at the target and on the way to it.", new AcceptableValueRange<float>(0f, 1f)));
 
+            const string raids = "Director.Raids";
+            Pure.Director.RaidTuning raid = Pure.Director.RaidTuning.Default;
+            RaidsEnabled = cfg.Bind(raids, "Enabled", true,
+                "Raids: attacks on very valuable targets (AWACS, radars and radar SAMs, ships, strategic buildings) that the aircraft may well not survive. "
+                + "One flies only when ordinary sorties cannot do it, the target pays for the loss and there is a fair chance to release the weapons first.");
+            RaidMaxActive = cfg.Bind(raids, "MaxActive", 2,
+                new ConfigDescription("Raids per faction at a time.", new AcceptableValueRange<int>(0, 6)));
+            RaidMaxAircraft = cfg.Bind(raids, "MaxAircraft", 2,
+                new ConfigDescription("Aircraft in one raid at most.", new AcceptableValueRange<int>(1, 4)));
+            RaidMinReach = cfg.Bind(raids, "MinReach", raid.MinReach,
+                new ConfigDescription("Smallest chance to get to the weapon release point.", new AcceptableValueRange<float>(0.05f, 1f)));
+            RaidMinReturn = cfg.Bind(raids, "MinReturn", raid.MinReturn,
+                new ConfigDescription("The average gain is at least this many times the average loss (aircraft and weapons).", new AcceptableValueRange<float>(0.1f, 10f)));
+            RaidMinReturnBought = cfg.Bind(raids, "MinReturnBought", raid.MinReturnBought,
+                new ConfigDescription("The same when the aircraft has to be bought for the raid.", new AcceptableValueRange<float>(0.1f, 10f)));
+            RaidAllowPurchase = cfg.Bind(raids, "AllowPurchase", true, "Aircraft may be bought for a raid, never in a frugal or austere economy.");
+
             const string awacsCounter = "Director.AwacsCounter";
             AwacsCounterEnabled = cfg.Bind(awacsCounter, "Enabled", true,
                 "Proactively counter tracked enemy AWACS: request immediate EW jamming in the meantime and coordinate up to MaxFlights high-altitude Scimitar hunters from different areas.");
@@ -537,7 +572,14 @@ namespace Nucleus.Core
             SelfDefenceRadius = cfg.Bind(p, "SelfDefenceMeters", 15000f,
                 new ConfigDescription("Attack roles take air targets only within this distance (BMS strike flights: ~10 nm).", new AcceptableValueRange<float>(0f, 100000f)));
             EscortTether = cfg.Bind(p, "EscortTetherMeters", 30000f,
-                new ConfigDescription("An escort engages air targets within this distance of the strike lead.", new AcceptableValueRange<float>(1000f, 200000f)));
+                new ConfigDescription("An escort engages air targets within this distance of the aircraft it protects: within 20 km any, farther out only "
+                    + "those that close on it.", new AcceptableValueRange<float>(1000f, 200000f)));
+            EscortLeash = cfg.Bind(p, "EscortLeashMeters", Pure.Director.EscortLeash.DefaultNewFightLeash,
+                new ConfigDescription("An escort farther than this from the aircraft it protects takes no new air target beyond 8 km.",
+                    new AcceptableValueRange<float>(5000f, 200000f)));
+            EscortBreakOff = cfg.Bind(p, "EscortBreakOffMeters", Pure.Director.EscortLeash.DefaultFightLeash,
+                new ConfigDescription("Farther than this from the aircraft it protects an escort breaks off a fight and returns, unless the enemy is "
+                    + "within 8 km or an own missile still needs its radar.", new AcceptableValueRange<float>(5000f, 200000f)));
             EscortFormUp = cfg.Bind(p, "EscortFormUp", true,
                 "0.22.9: hold Strike/SEAD orbiting at the Rendezvous until its live Escort closes within EscortFormUpMeters (or pushes early once formed up).");
             EscortFormUpRadius = cfg.Bind(p, "EscortFormUpMeters", PackageFormUp.DefaultFormUpRadius,

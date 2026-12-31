@@ -61,6 +61,10 @@ namespace Nucleus.AI.Director
                         bot.Assignment = null;
                         TraceRelease(s, bot, m.A, unable);
                         pkg.Members.RemoveAt(k);
+                        if (r.Raid)
+                        {
+                            OnRaidOut(s, pkg, bot, false, unable);
+                        }
                     }
                 }
 
@@ -105,7 +109,7 @@ namespace Nucleus.AI.Director
                 {
                     end = "sead_lost"; // the strike must not go in unsuppressed: check again
                 }
-                else if (r.Type == MissionType.Intercept && !r.IsSalvo && WayClosed(pkg))
+                else if (r.Type == MissionType.Intercept && !r.IsSalvo && !r.Raid && WayClosed(pkg))
                 {
                     end = "too_hot"; // IC1: the target stays in its air defence; the fighters are free for another task
                     next = RequestState.Rejected;
@@ -133,7 +137,7 @@ namespace Nucleus.AI.Director
                     GlobalPosition p = info.GetPosition();
                     r.TargetPos = new XZ(p.x, p.z);
                 }
-                if (Recheck(s, pkg, now))
+                if (r.Raid ? RecheckRaid(s, pkg, now) : Recheck(s, pkg, now))
                 {
                     s.Packages.RemoveAt(i);
                     continue;
@@ -186,7 +190,7 @@ namespace Nucleus.AI.Director
                 return false;
             }
             _checksLeft--;
-            CheckVerdict v = Check(s, r, now, out bool deferred, bot, lead.Range);
+            CheckVerdict v = Check(s, r, now, out bool deferred, bot, lead.Range, "recheck");
             if (deferred)
             {
                 return false;
@@ -583,6 +587,10 @@ namespace Nucleus.AI.Director
                 }
             }
             AdvanceSalvo(s, pkg, now);
+            if (pkg.RaidPair != RaidPairPlan.None)
+            {
+                AdvanceRaidPair(s, pkg, now);
+            }
         }
 
         /// <summary>
@@ -873,7 +881,7 @@ namespace Nucleus.AI.Director
             {
                 return "damaged";
             }
-            if (bot.Brain.FlaresRtb)
+            if (bot.Brain.FlaresRtb && (r == null || !r.Raid))
             {
                 return "flares";
             }
@@ -893,7 +901,7 @@ namespace Nucleus.AI.Director
             {
                 return (cap.InternalBombStores > 0 || cap.GravityBombStores > 0 || cap.GlideBombStores > 0) ? null : "winchester";
             }
-            if (role == MissionType.Strike && r != null && cap.AgStores > 0 && !CanFlyStrike(aircraft, in cap, r, suppressed))
+            if (role == MissionType.Strike && r != null && !r.Raid && cap.AgStores > 0 && !CanFlyStrike(aircraft, in cap, r, suppressed))
             {
                 // 0.22.1: after expending cruise missiles (e.g. Darkreach AShM-300), RTB instead of suiciding with 5 km bombs into SAMs.
                 return "winchester_standoff";
@@ -925,6 +933,10 @@ namespace Nucleus.AI.Director
             {
                 Member m = pkg.Members[k];
                 BotState bot = BotRegistry.FindById(m.BotId);
+                if (bot != null && pkg.Request.Raid)
+                {
+                    TraceRaidOf(s, pkg, bot, "end", reason, pkg.Request.TargetPos);
+                }
                 if (bot != null && ReferenceEquals(bot.Assignment, m.A))
                 {
                     bot.Assignment = null;

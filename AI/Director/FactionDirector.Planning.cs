@@ -26,6 +26,7 @@ namespace Nucleus.AI.Director
             IReadOnlyList<BotState> bots = BotRegistry.All;
             float minFuel = DirectorConfig.MinFuel.Value;
             bool planned = DirectorConfig.Fuel.Value == FuelMode.Planned;
+            bool seadWork = SeadWorkOpen(s);
             for (int i = 0; i < bots.Count; i++)
             {
                 BotState bot = bots[i];
@@ -78,8 +79,10 @@ namespace Nucleus.AI.Director
                     bot.SpawnRequestId = 0;
                     bot.SpawnRole = MissionType.None;
                 }
+                bot.Refused.Prune(now);
                 var pc = new PlanCandidate
                 {
+                    Refused = bot.Refused.Any ? bot.Refused : null,
                     Id = bot.Id,
                     Pos = new XZ(p.x, p.z),
                     Speed = speed,
@@ -90,6 +93,7 @@ namespace Nucleus.AI.Director
                     IsHelo = bot.IsCombatHelo,
                     AttackHelo = SortieFactory.IsAttackHelo(aircraft.definition),
                     IsSupportAirframe = bot.Scorecard.IsSupportAirframe,
+                    KeepForSead = seadWork && now < bot.KeepForSeadUntil && cap.ArmStores > 0,
                 };
                 if (aircraft.definition != null)
                 {
@@ -103,6 +107,34 @@ namespace Nucleus.AI.Director
                 CandidateBots[bot.Id] = bot;
                 SortieFactory.OnCandidate(bot.Id);
             }
+        }
+
+        /// <summary>A bot released from SEAD with anti-radar missiles left waits this long for other SEAD work (SP3), s.</summary>
+        private const double KeepForSeadSeconds = 60.0;
+
+        /// <summary>Whether a SEAD request wants aircraft or a flying package has a free SEAD slot.</summary>
+        private static bool SeadWorkOpen(DirectorState s)
+        {
+            IReadOnlyList<MissionRequest> items = s.Queue.Items;
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i].Type == MissionType.Sead && s.Queue.TakesAircraft(items[i].Id))
+                {
+                    return true;
+                }
+            }
+            for (int i = 0; i < s.Packages.Count; i++)
+            {
+                List<PackageSlot> slots = s.Packages[i].Slots;
+                for (int k = 0; k < slots.Count; k++)
+                {
+                    if (slots[k].Role == MissionType.Sead && slots[k].Free)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         /// <summary>One step per bot that is worth a look.</summary>
@@ -198,7 +230,7 @@ namespace Nucleus.AI.Director
                     InActiveCombat = inCombat,
                     HasActiveTarget = bot.Brain.Target != null || bot.HasOpportunity(now),
                     IsAwacs = isAwacs,
-                    IsStratobomb = a != null && a.Stratobomb,
+                    IsStratobomb = a != null && (a.Stratobomb || a.Raid != RaidKind.None),
                     IsIdle = a == null,
                     Role = role,
                     FlightSeconds = UpgradePolicy.SinceTakeoff(now, bot.SpawnedAt, bot.AirborneAt, bot.SpawnedAt),
@@ -249,6 +281,16 @@ namespace Nucleus.AI.Director
                 if ((r.Type == MissionType.Strike || r.Type == MissionType.Sead || r.Type == MissionType.Soj) && r.TargetId != 0 && !TargetAlive(r.TargetId))
                 {
                     SetState(s, r, RequestState.Done, RequestLife.TargetDead, now);
+                    continue;
+                }
+                if (r.Raid)
+                {
+                    PlanRaid(s, r, now);
+                    continue;
+                }
+                if ((r.Type == MissionType.Strike || r.Type == MissionType.Sead || r.Type == MissionType.Intercept) && RaidFlying(s, r.TargetId))
+                {
+                    Wait(s, r, "covered_by_raid", now); // no demand
                     continue;
                 }
                 int interceptors = r.IsSalvo ? SalvoSlots(s, r) : 1;
@@ -707,6 +749,7 @@ namespace Nucleus.AI.Director
                         HasBmdLaser = cap.HasBmdLaser,
                         IsAwacs = AI.Tactics.PilotProfile.Loadout(bot).IsAwacs,
                         IsStratobomb = curReq.Stratobomb,
+                        IsRaid = curReq.Raid,
                         IsBusyInCombat = BusyInCombat(bot),
                         ShouldRtb = bot.Brain.ShouldRtb,
                         CommittedOnFinal = committedFinal,
@@ -714,6 +757,8 @@ namespace Nucleus.AI.Director
                         LastReassignedAt = bot.LastReassignedAt,
                         AssignedAt = bot.Assignment != null ? bot.Assignment.IssuedAt : double.NegativeInfinity,
                         DwellSeconds = dwell,
+                        SameRoleDwellSeconds = DirectorConfig.SameRoleDwellSeconds.Value,
+                        SurfaceStoresLeft = m.Role == MissionType.Sead ? cap.ArmStores > 0 : cap.AgStores > 0,
                         PriorityRatio = ratio,
                     };
                     if (!ReassignPolicy.CanPreempt(in check))
@@ -730,7 +775,8 @@ namespace Nucleus.AI.Director
                     {
                         speed = Mathf.Max(DefaultSpeed, ap.maxSpeed * 0.6f);
                     }
-                    var pc = new PlanCandidate { Id = bot.Id, Pos = selfXZ, Speed = speed, Cap = cap, IsHelo = bot.IsCombatHelo, AttackHelo = SortieFactory.IsAttackHelo(bot.Aircraft.definition), IsSupportAirframe = bot.Scorecard.IsSupportAirframe };
+                    bot.Refused.Prune(now);
+                    var pc = new PlanCandidate { Refused = bot.Refused.Any ? bot.Refused : null, Id = bot.Id, Pos = selfXZ, Speed = speed, Cap = cap, IsHelo = bot.IsCombatHelo, AttackHelo = SortieFactory.IsAttackHelo(bot.Aircraft.definition), IsSupportAirframe = bot.Scorecard.IsSupportAirframe };
                     if (bot.Aircraft.definition != null)
                     {
                         pc.HasRoles = AirframeCatalog.TryGet(bot.Aircraft.definition, out pc.Roles);
@@ -761,7 +807,7 @@ namespace Nucleus.AI.Director
                 Contested(newReq), newReq.Type == MissionType.Strike ? EffectiveStrikeKind(newReq) : StrikeKind.General, newReq.Id,
                 maxHeloRange, maxHeloIntercept, newReq.AwacsHunt, hasAvoidOrigin, avoidOrigin, newReq.LaserBmd, newReq.OperationId,
                 Brain.FightWorthGate.ShortMissilesRtb, TargetKindOf(newReq), SortieFactory.CloseCasRange);
-            if (!filled)
+            if (!filled || !StrikerAccepts(s, newReq, now))
             {
                 return false;
             }
@@ -789,6 +835,40 @@ namespace Nucleus.AI.Director
                         break;
                     }
                 }
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// PC1: the plan's check started from the nearest free aircraft, or from an airbase with the longest weapon in stock. An aircraft taken
+        /// from another task has its own place, weapon and band: checked from there before it moves, not 30 s later (<see cref="Recheck"/>).
+        /// </summary>
+        private static bool StrikerAccepts(DirectorState s, MissionRequest r, double now)
+        {
+            if (r.Type != MissionType.Strike || r.Stratobomb)
+            {
+                return true;
+            }
+            for (int i = 0; i < Picks.Count; i++)
+            {
+                if (Picks[i].Role != MissionType.Strike || !ReassignSourcePkg.ContainsKey(Picks[i].Id))
+                {
+                    continue;
+                }
+                BotState bot = BotRegistry.FindById(Picks[i].Id);
+                if (bot == null || bot.Aircraft == null || _checksLeft <= 0)
+                {
+                    return false; // next tick
+                }
+                _checksLeft--;
+                CheckVerdict v = Check(s, r, now, out bool deferred, bot, CapabilityReader.Of(bot.Aircraft).AgRange, "reassign");
+                if (deferred || v != CheckVerdict.Reject)
+                {
+                    return !deferred;
+                }
+                bot.Refused.Add(r.Id, now + RefusedRequests.DefaultSeconds);
+                r.CheckedAt = double.NegativeInfinity; // too dangerous for this one only: the request gets a check of its own again
+                return false;
             }
             return true;
         }
@@ -850,7 +930,8 @@ namespace Nucleus.AI.Director
         /// route to the best point on it (phase 4 router), from the nearest suitable bot (else the nearest own airbase), in that bot's
         /// band; again with the radar SAMs over the target left out. CAP: the risk at the station.
         /// </summary>
-        private static CheckVerdict Check(DirectorState s, MissionRequest r, double now, out bool deferred, BotState member = null, float memberRange = 0f)
+        private static CheckVerdict Check(DirectorState s, MissionRequest r, double now, out bool deferred, BotState member = null, float memberRange = 0f,
+            string stage = "plan")
         {
             deferred = false;
             RiskMap.FactionMap fm = RiskConfig.On ? RiskMap.MapOf(s.Hq) : null;
@@ -873,6 +954,10 @@ namespace Nucleus.AI.Director
                 }
             }
             var input = new CheckInput { Alr = baseAlr };
+            XZ from = r.TargetPos;
+            int band = RiskBands.Low;
+            float range = 0f;
+            uint own = 0;
             uint mainId = 0;
             float mainRange = 0f;
             int suppressible = 0;
@@ -884,20 +969,20 @@ namespace Nucleus.AI.Director
             }
             else if (grid != null)
             {
-                XZ from;
-                int band = RiskBands.Low;
-                float range = DefaultAgRange;
-                int c = member != null ? -1 : Nearest(MissionType.Strike, r.TargetPos);
+                range = DefaultAgRange;
+                int c = member != null ? -1 : Nearest(MissionType.Strike, r.TargetPos, r.Id);
                 if (member != null && member.Aircraft != null)
                 {
                     GlobalPosition mp = member.Aircraft.GlobalPosition();
                     from = new XZ(mp.x, mp.z);
+                    own = member.Id;
                     range = Mathf.Max(3000f, memberRange);
                     band = RiskRoutes.BandOf(member, member.Aircraft);
                 }
                 else if (c >= 0)
                 {
                     from = Candidates[c].Pos;
+                    own = Candidates[c].Id;
                     // M5: evaluate airborne candidates with their real weapon range so short-range strikers do not pass Check()
                     // on faction standoff stock and immediately fail Recheck() 20 s later.
                     range = Mathf.Max(3000f, Candidates[c].Cap.AgRange);
@@ -970,7 +1055,7 @@ namespace Nucleus.AI.Director
                 float jamPrio = 90f + Math.Min(60f, r.Priority * 0.25f);
                 JamCoordinator.RequestJamById(s.Hq, mainId, jamPos, JamRequestReason.DirectorStrike, 0u, jamPrio, 30f);
             }
-            if (changed || r.State == RequestState.Open)
+            if (changed || member != null || r.State == RequestState.Open)
             {
                 var e = TraceEvent.Of(Subsystem.Director, TraceKind.DirCheck);
                 e.Faction = s.Name;
@@ -988,6 +1073,12 @@ namespace Nucleus.AI.Director
                 e.F7 = mainRange;
                 e.F8 = suppressible;
                 e.F9 = ms;
+                e.C = stage;
+                e.F10 = own;
+                e.F11 = range;
+                e.F12 = band;
+                e.F13 = (float)from.X;
+                e.F14 = (float)from.Z;
                 TraceLog.Emit(ref e, null);
                 DecisionTone tone = v == CheckVerdict.Accept ? DecisionTone.Good
                     : v == CheckVerdict.NeedSead ? DecisionTone.Warn : DecisionTone.Bad;
@@ -1024,13 +1115,13 @@ namespace Nucleus.AI.Director
             return direct;
         }
 
-        private static int Nearest(MissionType role, XZ target)
+        private static int Nearest(MissionType role, XZ target, int requestId)
         {
             int best = -1;
             double bestDist = double.MaxValue;
             for (int i = 0; i < Candidates.Count; i++)
             {
-                if (Candidates[i].Cap.Fit(role, 0f) <= 0f)
+                if (Candidates[i].Cap.Fit(role, 0f) <= 0f || (Candidates[i].Refused != null && Candidates[i].Refused.Has(requestId)))
                 {
                     continue;
                 }

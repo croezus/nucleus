@@ -35,6 +35,9 @@ namespace Nucleus.Pure.Risk
         /// <summary>Only the radar is known: the launchers are assumed.</summary>
         public bool Assumed => Anchor.IsRadar && Launchers == 0;
 
+        /// <summary>Two known vehicles of one site: the same one, or a launcher and its radar truck.</summary>
+        public static bool SameSite(uint a, XZ at, uint b, XZ bt) => a == b || XZ.Distance(at, bt) <= LinkRadius;
+
         /// <summary>The site endangers aircraft; an assumed one only until the own side has looked there and found no launcher.</summary>
         public bool HasZone(bool scoutedClear) => !Assumed || !scoutedClear;
 

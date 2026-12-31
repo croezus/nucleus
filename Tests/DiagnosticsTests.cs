@@ -170,7 +170,7 @@ namespace Nucleus.Tests
                 }
                 writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.SessionEnd));
             }
-            string[] lines = File.ReadAllLines(Path.Combine(_dir, "run1.jsonl"));
+            string[] lines = File.ReadAllLines(Path.Combine(_dir, "run1", "run1.jsonl"));
             Assert.Equal(7, lines.Length);
             Assert.Equal("{\"ev\":\"session\"}", lines[0]);
             Assert.Contains("\"ev\":\"session_end\"", lines[6]);
@@ -187,52 +187,95 @@ namespace Nucleus.Tests
             {
                 writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.PilotState));
             }
-            Assert.False(Directory.Exists(_dir) && Directory.GetFiles(_dir).Length > 0);
+            Assert.False(Directory.Exists(_dir) && Directory.GetFileSystemEntries(_dir).Length > 0);
+        }
+
+        private static void Run(TraceWriter writer, string stem, int events = 0)
+        {
+            writer.Enqueue(new TraceEvent { Kind = TraceKind.SessionStart, A = stem, Raw = "{}" });
+            for (int i = 0; i < events; i++)
+            {
+                writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.BotRemoved));
+            }
+            writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.SessionEnd));
+        }
+
+        /// <summary>A match of day <paramref name="day"/> with a trace, a text log and a report.</summary>
+        private string OldMatch(string stem, int day)
+        {
+            string dir = Path.Combine(_dir, stem);
+            Directory.CreateDirectory(dir);
+            foreach (string end in new[] { ".jsonl", "_nucleus.log", "_audit.md" })
+            {
+                File.WriteAllText(Path.Combine(dir, stem + end), "{}");
+                File.SetLastWriteTimeUtc(Path.Combine(dir, stem + end), new DateTime(2026, 1, day, 0, 0, 0, DateTimeKind.Utc));
+            }
+            return dir;
         }
 
         [Fact]
-        public void RollsOverAtSizeCapAndPrunesOldFiles()
+        public void PartsOfOneMatchStayTogether()
         {
-            using (var writer = new TraceWriter(_dir, 4096, 400, 3))
+            using (var writer = new TraceWriter(_dir, 4096, 400, 1))
             {
-                for (int s = 0; s < 3; s++)
-                {
-                    writer.Enqueue(new TraceEvent { Kind = TraceKind.SessionStart, A = "s" + s, Raw = "{}" });
-                    for (int i = 0; i < 20; i++)
-                    {
-                        writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.BotRemoved));
-                    }
-                    writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.SessionEnd));
-                    writer.Kick();
-                    Thread.Sleep(50); // distinct write times for pruning order
-                }
+                Run(writer, "s0", 20);
             }
-            string[] files = Directory.GetFiles(_dir, "*.jsonl").Select(Path.GetFileName).ToArray();
-            Assert.True(files.Length <= 3, string.Join(", ", files));
-            Assert.Contains(files, f => f.StartsWith("s2", StringComparison.Ordinal));
+            string[] files = Directory.GetFiles(Path.Combine(_dir, "s0")).Select(Path.GetFileName).ToArray();
+            Assert.Contains("s0.jsonl", files);
+            Assert.Contains("s0_part2.jsonl", files); // the cap counts matches, not parts
+            Assert.Empty(Directory.GetFiles(_dir));
+        }
+
+        [Fact]
+        public void OldestMatchesAreDeletedWhole()
+        {
+            string first = OldMatch("m1", 1);
+            string second = OldMatch("m2", 2);
+            string third = OldMatch("m3", 3);
+            using (var writer = new TraceWriter(_dir, 1024, 0, 2))
+            {
+                Run(writer, "run");
+            }
+            Assert.False(Directory.Exists(first));
+            Assert.False(Directory.Exists(second));
+            Assert.Equal(3, Directory.GetFiles(third).Length);
+            Assert.True(File.Exists(Path.Combine(_dir, "run", "run.jsonl")));
+        }
+
+        [Fact]
+        public void PruningLeavesEverythingElseAlone()
+        {
+            string old = OldMatch("m1", 1);
+            string note = Path.Combine(old, "my notes.txt");
+            File.WriteAllText(note, "x");
+            string flat = Path.Combine(_dir, "20260101_000000_Old.jsonl"); // written before the match folders
+            File.WriteAllText(flat, "{}");
+            string other = Path.Combine(_dir, "headless", "a.jsonl");
+            Directory.CreateDirectory(Path.GetDirectoryName(other));
+            File.WriteAllText(other, "{}");
+            using (var writer = new TraceWriter(_dir, 1024, 0, 1))
+            {
+                Run(writer, "run");
+            }
+            Assert.Equal(new[] { note }, Directory.GetFiles(old));
+            Assert.True(File.Exists(flat));
+            Assert.True(File.Exists(other));
         }
 
         /// <summary>N-45: the oldest trace is open in another program without delete sharing.</summary>
         [Fact]
         public void LockedOldFileDoesNotStopTheRecording()
         {
-            Directory.CreateDirectory(_dir);
-            string oldest = Path.Combine(_dir, "old0.jsonl");
-            for (int i = 0; i < 3; i++)
+            string locked = Path.Combine(OldMatch("m1", 1), "m1.jsonl");
+            string next = OldMatch("m2", 2);
+            using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var writer = new TraceWriter(_dir, 1024, 0, 1))
             {
-                string path = Path.Combine(_dir, "old" + i + ".jsonl");
-                File.WriteAllText(path, "{}");
-                File.SetLastWriteTimeUtc(path, new DateTime(2026, 1, 1 + i, 0, 0, 0, DateTimeKind.Utc));
+                Run(writer, "run");
             }
-            using (new FileStream(oldest, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (var writer = new TraceWriter(_dir, 1024, 0, 2))
-            {
-                writer.Enqueue(new TraceEvent { Kind = TraceKind.SessionStart, A = "run", Raw = "{}" });
-                writer.Enqueue(TraceEvent.Of(Subsystem.Core, TraceKind.SessionEnd));
-            }
-            Assert.True(File.Exists(Path.Combine(_dir, "run.jsonl")));
-            Assert.Equal(2, File.ReadAllLines(Path.Combine(_dir, "run.jsonl")).Length);
-            Assert.False(File.Exists(Path.Combine(_dir, "old1.jsonl"))); // the pruning went on after the locked file
+            Assert.Equal(2, File.ReadAllLines(Path.Combine(_dir, "run", "run.jsonl")).Length);
+            Assert.True(File.Exists(locked)); // still marks the folder, so the next match tries again
+            Assert.False(Directory.Exists(next)); // the pruning went on after the locked file
         }
 
         [Fact]

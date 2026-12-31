@@ -90,6 +90,19 @@ namespace Nucleus.AI.Tactics
                         return false;
                     }
                 }
+                // BZ2: a raid waits for its close shot whatever the risk, but fires at once when a missile comes; no other hold.
+                if (Brain.RaidControl.IsRaidTarget(bot, target))
+                {
+                    bool arad = wi.effectiveness.antiRadar > 0.25f;
+                    if (!arad && !HasActiveMissileThreat(bot) && AgLaunchRange.ShouldHoldForCloserShot(
+                        FastMath.Distance(aircraft.GlobalPosition(), target.GlobalPosition()), wi.targetRequirements.maxRange,
+                        false, wi.overHorizon, wi.nuclear, false, 0f, 0f, 1f))
+                    {
+                        reason = ReasonRangeHold;
+                        return false;
+                    }
+                    return true;
+                }
                 RiskGrid grid = Risk.RiskMap.GridOf(aircraft.NetworkHQ);
                 if (grid != null)
                 {
@@ -119,9 +132,13 @@ namespace Nucleus.AI.Tactics
                     }
                     // BL1: an ARAD from far out is shot down on its way. Not while the bot is locked or shot at: then it fires at once.
                     float aradClose = isArad && !salvoActive
-                        ? AgLaunchRange.AradCloseMeters(BrainConfig.AradCloseRange.Value, Director.TargetGate.SurfaceAdRange(target)) : 0f;
-                    if (AgLaunchRange.ShouldCloseInWithArad(range, aradClose, riskHere, riskAhead, alr)
-                        && Time.timeSinceLevelLoad - bot.Brain.LastLockAt > SelfDefenceLockMemorySeconds && !HasActiveMissileThreat(bot))
+                        ? AgLaunchRange.AradCloseMeters(BrainConfig.AradCloseRange.Value, Risk.RiskRoutes.SiteReach(aircraft.NetworkHQ, target)) : 0f;
+                    // SP1, SP2: a fighter that popped up for the shot fires from there; at a forced radar nothing is waited for.
+                    float popUpRange = isArad ? Risk.RiskRoutes.PopUpFireRange(bot, target.persistentID.Id) : 0f;
+                    bool forcedSead = isArad && Risk.RiskRoutes.ForcedSead(bot, target.persistentID.Id);
+                    if (AgLaunchRange.ShouldCloseInWithArad(range, aradClose, riskHere, riskAhead, alr) && range > popUpRange && !forcedSead
+                        && Time.timeSinceLevelLoad - bot.Brain.LastLockAt > SelfDefenceLockMemorySeconds && !HasActiveMissileThreat(bot)
+                        && bot.Tactics.AradHold.Holds(target.persistentID.Id, Time.timeSinceLevelLoad)) // SP3, last: it counts the held time
                     {
                         reason = ReasonRangeHold;
                         return false;
@@ -129,7 +146,7 @@ namespace Nucleus.AI.Tactics
                     // Fire-time suppression gate: hold ARADs and long-range AGMs (>= 20 km / cruise) against active,
                     // unjammed radar SAMs when an EW/SOJ asset is airborne or in-package, requesting jamming first.
                     // Skipped while a coordinated salvo is active so two waits do not stack.
-                    if (!salvoActive
+                    if (!salvoActive && !forcedSead
                         && (BrainConfig.RequireJamForLongRangeAg == null || BrainConfig.RequireJamForLongRangeAg.Value)
                         && SuppressionGate.IsGatedWeapon(isArad, isOverHorizon, wi.bomb && !wi.glideBomb, wi.nuclear, maxRange))
                     {

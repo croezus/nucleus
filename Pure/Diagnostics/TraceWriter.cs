@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -6,10 +7,10 @@ using System.Threading;
 namespace Nucleus.Pure.Diagnostics
 {
     /// <summary>
-    /// Writes trace events to <c>&lt;dir&gt;/&lt;stem&gt;.jsonl</c> on a background thread.
+    /// Writes trace events to <c>&lt;dir&gt;/&lt;stem&gt;/&lt;stem&gt;.jsonl</c> (a folder per match) on a background thread.
     /// Files are opened and closed by <see cref="TraceKind.SessionStart"/> / <see cref="TraceKind.SessionEnd"/> events,
     /// so the order of events across sessions is kept. A file over the size cap continues in <c>_partN</c>;
-    /// the oldest files beyond the count cap are deleted when a new one is opened.
+    /// the oldest matches beyond the count cap are deleted, with all their files, when a new one starts.
     /// </summary>
     public sealed class TraceWriter : IDisposable
     {
@@ -38,6 +39,7 @@ namespace Nucleus.Pure.Diagnostics
 
         public long MaxFileBytes { get; set; }
 
+        /// <summary>Matches kept, the current one included; 0 = all.</summary>
         public int MaxFiles { get; set; }
 
         public long Written => Interlocked.Read(ref _written);
@@ -159,10 +161,14 @@ namespace Nucleus.Pure.Diagnostics
 
         private void OpenFile()
         {
-            Directory.CreateDirectory(_directory);
-            PruneOldFiles();
+            string directory = Path.Combine(_directory, _stem);
+            Directory.CreateDirectory(directory);
+            if (_part == 0)
+            {
+                PruneOldMatches();
+            }
             string name = _part == 0 ? _stem + ".jsonl" : _stem + "_part" + _part + ".jsonl";
-            string path = Path.Combine(_directory, name);
+            string path = Path.Combine(directory, name);
             _out = new StreamWriter(path, false, new UTF8Encoding(false));
             _bytes = 0;
             CurrentFile = path;
@@ -186,28 +192,75 @@ namespace Nucleus.Pure.Diagnostics
             }
         }
 
-        private void PruneOldFiles()
+        /// <summary>
+        /// Deletes the oldest matches so that <see cref="MaxFiles"/> remain with the one being opened. A match folder holds
+        /// <c>&lt;its name&gt;.jsonl</c> or <c>&lt;its name&gt;_nucleus.log</c>; other folders and files are not the writer's and stay.
+        /// </summary>
+        private void PruneOldMatches()
         {
             if (MaxFiles <= 0)
             {
                 return;
             }
-            FileInfo[] files = new DirectoryInfo(_directory).GetFiles("*.jsonl");
-            if (files.Length < MaxFiles)
+            var matches = new List<KeyValuePair<DateTime, DirectoryInfo>>();
+            foreach (DirectoryInfo dir in new DirectoryInfo(_directory).GetDirectories())
             {
-                return;
+                if (string.Equals(dir.Name, _stem, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                DateTime time = DateTime.MinValue;
+                foreach (string marker in Markers(dir))
+                {
+                    if (File.Exists(marker) && File.GetLastWriteTimeUtc(marker) > time)
+                    {
+                        time = File.GetLastWriteTimeUtc(marker);
+                    }
+                }
+                if (time > DateTime.MinValue)
+                {
+                    matches.Add(new KeyValuePair<DateTime, DirectoryInfo>(time, dir));
+                }
             }
-            Array.Sort(files, (x, y) => x.LastWriteTimeUtc.CompareTo(y.LastWriteTimeUtc));
-            for (int i = 0; i <= files.Length - MaxFiles; i++)
+            matches.Sort((x, y) => x.Key.CompareTo(y.Key));
+            for (int i = 0; i <= matches.Count - MaxFiles; i++)
             {
                 try
                 {
-                    files[i].Delete();
+                    DeleteMatch(matches[i].Value);
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
                     // Open in another program or read-only; try again next time.
                 }
+            }
+        }
+
+        private static string[] Markers(DirectoryInfo dir) => new[]
+        {
+            Path.Combine(dir.FullName, dir.Name + ".jsonl"),
+            Path.Combine(dir.FullName, dir.Name + "_nucleus.log"),
+        };
+
+        /// <summary>Only the files named after the match. The markers go last: a folder that could not be emptied is still known as a match.</summary>
+        private static void DeleteMatch(DirectoryInfo dir)
+        {
+            string[] markers = Markers(dir);
+            foreach (FileInfo file in dir.GetFiles())
+            {
+                if (file.Name.StartsWith(dir.Name + "_", StringComparison.OrdinalIgnoreCase)
+                    && Array.FindIndex(markers, m => string.Equals(m, file.FullName, StringComparison.OrdinalIgnoreCase)) < 0)
+                {
+                    file.Delete();
+                }
+            }
+            foreach (string marker in markers)
+            {
+                File.Delete(marker);
+            }
+            if (dir.GetFileSystemInfos().Length == 0)
+            {
+                dir.Delete();
             }
         }
     }

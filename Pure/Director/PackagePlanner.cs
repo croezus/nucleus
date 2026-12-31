@@ -32,6 +32,10 @@ namespace Nucleus.Pure.Director
         /// <summary>Airframe and price against the median type for <see cref="AirRoleWorth"/> (0 = not weighed).</summary>
         public AirframeKinematics Kinematics;
         public float WorthCost;
+        /// <summary>SP3: its SEAD package just ended with anti-radar missiles left and there is other SEAD work: no air task.</summary>
+        public bool KeepForSead;
+        /// <summary>PC1: requests that were too dangerous for it a moment ago, null = none.</summary>
+        public RefusedRequests Refused;
     }
 
     /// <summary>A package slot to fill: role (or its alternative), how many, how many are required for the package to fly.</summary>
@@ -231,6 +235,10 @@ namespace Nucleus.Pure.Director
                                 : cap.Fit(role, role == MissionType.Strike ? threat : threatRange, kind);
                         }
                         PlanCandidate pc0 = candidates[c];
+                        if (requestId != 0 && pc0.Refused != null && pc0.Refused.Has(requestId))
+                        {
+                            continue;
+                        }
                         if (fit <= 0f && !laserBmd)
                         {
                             fit = AirRoleWorth.FallbackFit(role, in cap, in pc0.Kinematics, pc0.WorthCost, shortMissilesRtb);
@@ -241,6 +249,10 @@ namespace Nucleus.Pure.Director
                         }
                         double dist = XZ.Distance(candidates[c].Pos, target);
                         if (!laserBmd && pc0.IsSupportAirframe && (role == MissionType.Cap || role == MissionType.Escort || role == MissionType.Intercept))
+                        {
+                            continue;
+                        }
+                        if (pc0.KeepForSead && (role == MissionType.Cap || role == MissionType.Escort || role == MissionType.Intercept))
                         {
                             continue;
                         }

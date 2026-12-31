@@ -28,12 +28,12 @@ namespace Nucleus.AI.Director
                 SeadPush = now,
                 Verdict = verdict,
                 RingRadius = r.Type == MissionType.Strike && r.Radius > 0f ? r.Radius : DefaultAgRange,
-                Covered = verdict == CheckVerdict.NeedSead || RadarCovered(r),
+                Covered = !r.Raid && (verdict == CheckVerdict.NeedSead || RadarCovered(r)),
             };
             bool hasEscort = PackagePlanner.Has(Picks, MissionType.Escort);
             bool seadPackage = DirectorConfig.PackagesOn && r.Type == MissionType.Sead
                 && (hasEscort || PackagePlanner.Has(Picks, MissionType.Soj));
-            bool packages = (DirectorConfig.PackagesOn && r.Type == MissionType.Strike && !r.Stratobomb) || seadPackage;
+            bool packages = (DirectorConfig.PackagesOn && r.Type == MissionType.Strike && !r.Stratobomb && !r.Raid) || seadPackage;
             MissionType leadRole = r.Type == MissionType.Sead ? MissionType.Sead : MissionType.Strike;
             if (packages)
             {
@@ -609,6 +609,7 @@ namespace Nucleus.AI.Director
                     ? DirectorConfig.AlrOf(MissionType.Awacs)
                     : DirectorConfig.AlrOf(role),
                 Stratobomb = r.Stratobomb && role == MissionType.Strike,
+                Raid = r.Raid ? r.RaidKind : RaidKind.None,
                 AwacsHunt = r.AwacsHunt && role == MissionType.Intercept,
                 AwacsHuntSlot = r.AwacsHuntSlot,
                 LaserBmd = r.LaserBmd && role == MissionType.Intercept,

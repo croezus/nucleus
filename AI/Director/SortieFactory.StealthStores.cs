@@ -46,7 +46,7 @@ namespace Nucleus.AI.Director
             for (int d = 0; d < Work.Count; d++)
             {
                 SortieDemand wd = Work[d];
-                if (wd.Stratobomb || wd.LaserBmd || !StealthLoadoutPolicy.Covers(wd.Role)
+                if (wd.Stratobomb || wd.LaserBmd || wd.Raid != RaidKind.None || !StealthLoadoutPolicy.Covers(wd.Role)
                     || !TryCleanOption(typeIndex, abIndex, in wd, stealthMax, out SortieOption clean))
                 {
                     continue;
@@ -104,7 +104,7 @@ namespace Nucleus.AI.Director
             {
                 clean = Options[i];
                 if (clean.Type == typeIndex && clean.Airbase == abIndex && clean.Composed && !clean.ExternalForRequest && !clean.Kinematics.IsHelo
-                    && clean.Archetype != LoadoutArchetype.Stratobomb && clean.ComposedFor == wd.Role
+                    && clean.Archetype != LoadoutArchetype.Stratobomb && !RaidLoadout.IsRaid(clean.Archetype) && clean.ComposedFor == wd.Role
                     && (wd.Role != MissionType.Strike || clean.ComposedKind == wd.Kind)
                     && SortieChoice.IsStealthRcs(clean.CleanRcs, stealthMax)
                     && SortieChoice.IsStealthRcs(clean.CleanRcs + clean.Cap.LoadoutRcs, stealthMax))

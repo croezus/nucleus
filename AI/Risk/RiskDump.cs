@@ -12,7 +12,7 @@ using Nucleus.Pure.Risk;
 namespace Nucleus.AI.Risk
 {
     /// <summary>
-    /// Writes a faction's risk grid, threats and active routes to <c>BepInEx\Nucleus logs\logs\&lt;session&gt;_risk_&lt;faction&gt;_&lt;n&gt;.json</c>
+    /// Writes a faction's risk grid, threats and active routes to <c>BepInEx\Nucleus logs\logs\&lt;session&gt;\&lt;session&gt;_risk_&lt;faction&gt;_&lt;n&gt;.json</c>
     /// (ROADMAP phase 4 "grid dump"; <c>Tools/riskmap.py</c> draws it). The game thread only copies numbers; formatting and the
     /// file write run on a pool thread.
     /// </summary>
@@ -128,7 +128,8 @@ namespace Nucleus.AI.Risk
             }
 
             string faction = fm.Name;
-            string file = Path.Combine(dir, (Session.FileStem.Length > 0 ? Session.FileStem : "nosession") + "_risk_" + Safe(faction) + "_" + n + ".json");
+            bool match = Session.FileStem.Length > 0;
+            string file = Path.Combine(match ? TraceLog.MatchDirectory(Session.FileStem) : dir, (match ? Session.FileStem : "nosession") + "_risk_" + Safe(faction) + "_" + n + ".json");
             double time = TraceLog.MissionTime;
             float cell = g.CellSize;
             double ox = g.OriginX;

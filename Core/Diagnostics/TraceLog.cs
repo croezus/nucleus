@@ -25,6 +25,9 @@ namespace Nucleus.Core.Diagnostics
 
         public static string Directory { get; private set; }
 
+        /// <summary>Folder of one match (<see cref="Session.FileStem"/>): trace, text log, audit report, risk dumps. Not created here.</summary>
+        public static string MatchDirectory(string fileStem) => Path.Combine(Directory, fileStem);
+
         public static bool SessionOpen => _sessionOpen;
 
         /// <summary>

@@ -148,6 +148,13 @@ namespace Nucleus.Core
         public float SortieWeaponsPaid;
         /// <summary>0.22.9: timestamp of last Director task reassignment (anti-thrash dwell).</summary>
         public double LastReassignedAt = double.NegativeInfinity;
+        /// <summary>SP3: released from SEAD with anti-radar missiles left; until then other SEAD work goes before an air task.</summary>
+        public double KeepForSeadUntil = double.NegativeInfinity;
+        /// <summary>PC1: requests whose task was too dangerous for this aircraft.</summary>
+        public readonly Pure.Director.RefusedRequests Refused = new Pure.Director.RefusedRequests();
+        /// <summary>EL1: last <c>escort_leash</c> line, and the bandit whose fight was broken off since then.</summary>
+        public float EscortTraceAt = float.NegativeInfinity;
+        public uint EscortBrokeOff;
         /// <summary>0.22.9: Tarantula 76 mm friendly-territory racetrack &amp; inverted-flight gunship state.</summary>
         public Pure.Brain.GunshipLoiterState GunshipLoiter;
         public bool GunshipInverted;

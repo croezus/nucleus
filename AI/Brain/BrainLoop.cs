@@ -310,6 +310,7 @@ namespace Nucleus.AI.Brain
                 }
                 if (b.Mode == BrainMode.Delegate)
                 {
+                    AuxSystems.TickAttackRun(c);
                     return c.RadarAlt < 600f && Executor.TryDelegateGroundAvoid(c);
                 }
                 bool flew;
@@ -385,12 +386,22 @@ namespace Nucleus.AI.Brain
         {
             using var perf = Perf.Stage(PerfStage.BrainTarget);
             PilotBrain b = c.B;
+            if (DirectorConfig.On)
+            {
+                Director.EscortWard.Tick(c.Bot, c.Now);
+            }
             Unit vt = BrainAccess.GetTarget(c.State);
             Unit target = (vt is Aircraft || IsEngageableTbm(c, vt)) && !vt.disabled && !BdaGuard.OutFor(vt) ? vt : null;
             if (target is Aircraft && !FightWorthGate.Allows(c.Bot, target, FastMath.Distance(target.GlobalPosition(), c.Aircraft.GlobalPosition()), c.Now))
             {
                 // Vanilla chose it before the answer changed: take it away, or delegate flies at it.
                 BrainAccess.SetTarget(c.State, null);
+                target = null;
+                vt = null;
+            }
+            else if (target is Aircraft && Director.EscortWard.BreaksOff(c.Bot, target))
+            {
+                BrainAccess.SetTarget(c.State, null); // EL1: too far from the aircraft it protects, back to it
                 target = null;
                 vt = null;
             }
@@ -601,12 +612,25 @@ namespace Nucleus.AI.Brain
         {
             PilotBrain b = c.B;
             Pure.Director.Assignment a = c.Bot.Assignment;
-            if (a == null || !a.AwacsHunt || a.TargetId == 0 || b.ShouldRtb || c.Hq == null || !BrainConfig.OnFeature(BrainConfig.Bvr)
+            bool raid = RaidControl.OnAirRaid(c.Bot);
+            if (a == null || (!a.AwacsHunt && !raid) || a.TargetId == 0 || b.ShouldRtb || c.Hq == null || !BrainConfig.OnFeature(BrainConfig.Bvr)
                 || IsDogfight(b.Mode) || b.Target is Missile
                 || !UnitRegistry.TryGetUnit(new PersistentID { Id = a.TargetId }, out Unit awacs) || awacs == null || awacs.disabled
-                || !BvrMode.IsAwacsHuntTarget(c, awacs) || BdaGuard.OutFor(awacs) || !c.Hq.TryGetKnownPosition(awacs, out _))
+                || !(raid ? c.Own.Armed : BvrMode.IsAwacsHuntTarget(c, awacs)) || BdaGuard.OutFor(awacs)
+                || !c.Hq.TryGetKnownPosition(awacs, out GlobalPosition known))
             {
                 return null;
+            }
+            if (raid)
+            {
+                if (RaidControl.Pressing(c.Bot))
+                {
+                    return awacs; // whoever is near
+                }
+                if (FastMath.Distance(known, c.Aircraft.GlobalPosition()) > Mathf.Max(c.Own.BestRange * 2f, 65000f))
+                {
+                    return null; // the route leads there
+                }
             }
             if (b.Bvr.Supporting && b.Target != null && !b.Target.disabled && !ReferenceEquals(b.Target, awacs))
             {
@@ -636,6 +660,10 @@ namespace Nucleus.AI.Brain
                 return null;
             }
             PilotBrain b = c.B;
+            if (RaidControl.Pressing(c.Bot) && RaidControl.IsRaidTarget(c.Bot, currentTarget))
+            {
+                return null;
+            }
             int curIdx = b.FindContact(currentTarget.persistentID.Id);
             if (curIdx >= 0 && b.Contacts[curIdx].Fighter && !BvrMode.IsAwacsHuntTarget(c, currentTarget))
             {
@@ -743,7 +771,7 @@ namespace Nucleus.AI.Brain
             }
             // 0.18.0: highest air priority — clear a hostile fighter off a pair partner's or nearby friendly striker's six.
             Unit help = AI.Element.ElementController.FindClearSixTarget(c.Bot, c.Now);
-            if (help != null && !help.disabled && !BdaGuard.OutFor(help)
+            if (help != null && !help.disabled && !BdaGuard.OutFor(help) && !Director.EscortWard.BreaksOff(c.Bot, help)
                 && FightWorthGate.Allows(c.Bot, help, FastMath.Distance(help.GlobalPosition(), c.Aircraft.GlobalPosition()), c.Now))
             {
                 return help;
@@ -801,7 +829,7 @@ namespace Nucleus.AI.Brain
                     && v.Range <= Mathf.Max(entry, Mathf.Max(c.Own.BestRange * 2.0f, 65000f)))
                 {
                     assignedInterceptTarget = v.Unit;
-                    assignedInCommit = interceptAssign.AwacsHunt || v.Range <= CommitRange(c, in v);
+                    assignedInCommit = interceptAssign.AwacsHunt || RaidControl.IsRaidTarget(c.Bot, v.Unit) || v.Range <= CommitRange(c, in v);
                 }
                 bool inBvr = bvrOn && v.Range <= CommitRange(c, in v);
                 if ((inWvr || inBvr) && v.Range < bestRange)
@@ -826,6 +854,14 @@ namespace Nucleus.AI.Brain
         private static bool AllowedAirTarget(BrainContext c, Unit unit, GlobalPosition pos, float range)
         {
             if (AI.Tactics.PilotProfile.Loadout(c.Bot).IsAwacs || !FightWorthGate.Allows(c.Bot, unit, range, c.Now))
+            {
+                return false;
+            }
+            if (RaidControl.IsRaidTarget(c.Bot, unit))
+            {
+                return true;
+            }
+            if (range > Director.TargetGate.RaidSelfDefenceRange && RaidControl.Pressing(c.Bot))
             {
                 return false;
             }
@@ -859,7 +895,7 @@ namespace Nucleus.AI.Brain
                 return false;
             }
             float selfDef = DirectorConfig.SelfDefenceRadius.Value;
-            if (range <= selfDef)
+            if (range <= selfDef && a.Role != Pure.Director.MissionType.Escort)
             {
                 if (a.Role == Pure.Director.MissionType.Strike || a.Role == Pure.Director.MissionType.Sead
                     || a.Role == Pure.Director.MissionType.Soj)
@@ -912,28 +948,7 @@ namespace Nucleus.AI.Brain
                     }
                     return true;
                 case Pure.Director.MissionType.Escort:
-                    if (a.Phase == Pure.Director.AssignmentPhase.Ingress)
-                    {
-                        GlobalPosition selfPos = c.Aircraft.GlobalPosition();
-                        if (Pure.Risk.XZ.Distance(tXZ, new Pure.Risk.XZ(selfPos.x, selfPos.z)) <= DirectorConfig.SelfDefenceRadius.Value)
-                        {
-                            return true;
-                        }
-                        if (a.LeadId != 0)
-                        {
-                            BotState lb = BotRegistry.FindById(a.LeadId);
-                            if (lb != null && lb.Aircraft != null && !lb.DeathReported)
-                            {
-                                GlobalPosition lp = lb.Aircraft.GlobalPosition();
-                                if (Pure.Risk.XZ.Distance(tXZ, new Pure.Risk.XZ(lp.x, lp.z)) <= 20000.0)
-                                {
-                                    return true;
-                                }
-                            }
-                        }
-                        return false;
-                    }
-                    return !a.HasAnchor || Pure.Risk.XZ.Distance(tXZ, a.Anchor) <= DirectorConfig.EscortTether.Value;
+                    return Director.EscortWard.Allows(c.Bot, unit, pos);
                 case Pure.Director.MissionType.Strike:
                 case Pure.Director.MissionType.Sead:
                 case Pure.Director.MissionType.Soj:
@@ -1191,6 +1206,7 @@ namespace Nucleus.AI.Brain
             using var perf = Perf.Stage(PerfStage.BrainDecide);
             PilotBrain b = c.B;
             int candidates = 0;
+            RaidControl.Update(c);
             candidates |= DefeatMode.Candidates(c);
             int sep = SeparateMode.Candidate(c);
             if (sep == 0)

@@ -252,6 +252,10 @@ namespace Nucleus.Pure.Diagnostics
         AwacsStandoff,
         /// <summary>YW1: sideslip of a swing-wing aircraft while its rudders are folded, every 120 s and when the wings come forward.</summary>
         YawSlip,
+        /// <summary>EL1: an escort's distance from its ward, every 10 s in the push, and when it breaks off a fight (<c>EscortWard</c>).</summary>
+        EscortLeash,
+        /// <summary>BZ1: a raid, from its evaluation to the end (<c>FactionDirector.Raids</c>) and the brain's part of it (<c>RaidControl</c>).</summary>
+        Raid,
     }
 
     /// <summary>

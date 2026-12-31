@@ -54,6 +54,7 @@ namespace Nucleus.AI.Brain
             Assignment a = DirectorConfig.On ? bot.Assignment : null;
             if ((b.CorneredBy == id && now < b.CorneredUntil)
                 || (a != null && a.AwacsHunt && a.TargetId == id)
+                || RaidControl.IsRaidTarget(bot, target)
                 || b.LowFlares.FightId == id
                 || (b.Bvr.Supporting && b.Launch.InFlight > 0 && ReferenceEquals(b.Target, target)))
             {
@@ -170,6 +171,10 @@ namespace Nucleus.AI.Brain
                 return false;
             }
             Assignment a = DirectorConfig.On ? c.Bot.Assignment : null;
+            if (RaidControl.OnAirRaid(c.Bot) && cap.AaStores > 0)
+            {
+                return false; // the raid was sent with these missiles
+            }
             if (a != null && ((a.AwacsHunt && cap.LongAaStores > 0)
                 || (a.Role == MissionType.Intercept && a.TargetId != 0
                     && UnitRegistry.TryGetUnit(new PersistentID { Id = a.TargetId }, out Unit t) && t is Missile)))

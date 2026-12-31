@@ -160,7 +160,7 @@ namespace Nucleus.AI.Brain
                 }
             }
             // Stage 4 (0.19.0): do not initiate a BVR chase into known enemy air-defence cover unless the target is close/threatening.
-            if (!IsAwacsHuntTarget(c, t) && b.Mode != BrainMode.Bvr && b.Mode != BrainMode.MissileEngage && b.Geo.Range > 12000f
+            if (!IsAwacsHuntTarget(c, t) && !RaidControl.IsRaidTarget(c.Bot, t) && b.Mode != BrainMode.Bvr && b.Mode != BrainMode.MissileEngage && b.Geo.Range > 12000f
                 && Risk.SamCover.Hot(c.Bot, c.Hq, t, out _))
             {
                 return false;
@@ -230,6 +230,19 @@ namespace Nucleus.AI.Brain
             b.TargetLocked = s.Supporting;
             supportEnded &= !s.Supporting;
 
+            if (RaidControl.IsRaidTarget(c.Bot, target))
+            {
+                // BZ2: straight in, neither notch nor pump.
+                bool started = s.ProfileTarget == id && s.Profile == BvrProfileKind.Wall && s.Step == BvrStep.Press;
+                s.Profile = BvrProfileKind.Wall;
+                s.ProfileTarget = id;
+                if (!started)
+                {
+                    b.Launch.NextShotAt = c.Now;
+                    SetStep(c, BvrStep.Press, 0f, 0);
+                }
+                return;
+            }
             if (ElementLink.TryApply(c))
             {
                 return; // Stage 3 (0.18.0): the pair's element task sets the step
@@ -454,7 +467,8 @@ namespace Nucleus.AI.Brain
             Vec3 v = BrainContext.V(b.Geo.Vel);
             bool awacsHunt = IsAwacsHuntTarget(c, b.Target);
             bool lowAlt = !awacsHunt && (BrainConfig.BvrLowAltitude == null || BrainConfig.BvrLowAltitude.Value);
-            bool climb = !awacsHunt && (s.Step == BvrStep.Commit || s.Step == BvrStep.Press) && UpdateClimb(c, p);
+            bool raidHigh = RaidHigh(c, p);
+            bool climb = !awacsHunt && !raidHigh && (s.Step == BvrStep.Commit || s.Step == BvrStep.Press) && UpdateClimb(c, p);
             float alt = awacsHunt ? AwacsHuntHeight(c, p) : DesiredHeight(c, p, s.Outranged, lowAlt);
             bool followTerrain = !awacsHunt && (lowAlt || s.Outranged || !c.Own.HasRadarMissile);
             float aglFloor = LowestHold(c, lowAlt);
@@ -510,6 +524,13 @@ namespace Nucleus.AI.Brain
                     Executor.Jam(c, false);
                     break;
                 }
+            }
+            if (raidHigh)
+            {
+                Vec3 lead = m.TrackPoint;
+                alt = RaidHeight(c, p);
+                lead.Y = alt;
+                m = alt > c.Self.Y + HuntLevelBand ? FlyClimb(c, lead, alt) : Maneuver.To(lead, 0f, 0.9f, 0f, false);
             }
             if (awacsHunt && s.Step != BvrStep.Notch && alt > c.Self.Y + HuntLevelBand)
             {
@@ -689,7 +710,18 @@ namespace Nucleus.AI.Brain
             float aglFloor = LowestHold(c, lowAlt);
             float aglHold = Mathf.Max(aglFloor, alt - (c.Self.Y - c.RadarAlt));
             Maneuver m;
-            if (BvrProfile.CrankDuringSupport(c.Skill))
+            if (RaidControl.IsRaidTarget(c.Bot, b.Target))
+            {
+                // BZ2: keeps closing behind its missile, for the next shot.
+                bool high = RaidHigh(c, p);
+                Vec3 point = p;
+                point.Y = high ? RaidHeight(c, p) : alt;
+                m = high && point.Y > c.Self.Y + HuntLevelBand
+                    ? FlyClimb(c, point, point.Y)
+                    : Maneuver.To(point, 0f, 0.9f, followTerrain && !high ? aglHold : 0f, followTerrain && !high);
+                m.Throttle = 1f;
+            }
+            else if (BvrProfile.CrankDuringSupport(c.Skill))
             {
                 float angle = BvrProfile.CrankAngle(BrainAccess.RadarCone(c.Aircraft), BrainConfig.CrankMargin.Value);
                 m = Maneuver.To(Geometry.OffsetPoint(c.Self, p, TurnAngle(c, DefenceTurn.Crank, p, angle, b.Bvr.Side * angle), 5000f, alt), 0f, 0.85f, followTerrain ? aglHold : 0f, followTerrain);
@@ -710,6 +742,23 @@ namespace Nucleus.AI.Brain
             MissileLaunch.MaybeLaunch(c);
             return m;
         }
+
+        /// <summary>A raid on an aircraft comes in low and climbs to its height only here, against a target that is higher.</summary>
+        private static bool RaidHigh(BrainContext c, Vec3 him)
+        {
+            return RaidControl.IsRaidTarget(c.Bot, c.B.Target) && c.B.Geo.Range <= Director.FactionDirector.RaidClimbDistance
+                && him.Y > c.HeightForRadarAlt(RaidLowTarget);
+        }
+
+        private static float RaidHeight(BrainContext c, Vec3 him)
+        {
+            float flameout = c.Aircraft.definition != null ? EngineBook.Get(c.Aircraft.definition).FlameoutAltitude : 0f;
+            float height = flameout > 0f ? Mathf.Min(him.Y, flameout * 0.9f) : him.Y;
+            return Mathf.Max(height, c.HeightForRadarAlt(Mathf.Max(c.MinAlt, 300f)));
+        }
+
+        /// <summary>A target lower than this over the ground is attacked from low level, m.</summary>
+        private const float RaidLowTarget = 1500f;
 
         /// <summary>The AWACS this bot is sent to hunt, while it still has a missile for it (over 65 km).</summary>
         internal static bool IsAwacsHuntTarget(BrainContext c, Unit target)

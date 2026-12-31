@@ -26,7 +26,7 @@ namespace Nucleus.Core
 
         public static int Seed { get; private set; }
 
-        /// <summary>File name stem of this session's trace (date, process tag, mission); other per-session files (risk dumps) share it.</summary>
+        /// <summary>Name of this session's folder and stem of the files in it (date, process tag, mission).</summary>
         public static string FileStem { get; private set; } = "";
 
         public static void EnsureStarted()
@@ -45,11 +45,12 @@ namespace Nucleus.Core
             Mission = MissionName();
             string stem = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + DevMode.FileTag + "_" + SafeFileName(Mission);
             FileStem = stem;
+            ModLog.BeginMatch(stem);
             AuditSession.Begin(Mission, stem, Seed);
             TraceLog.BeginSession(stem, BuildHeader());
             StatisticsLog.Begin(stem);
             ModLog.Info(Subsystem.Core, "Session started (" + Net.NetRole.Describe() + "): mission '" + Mission + "', map " + MapInfo.Describe() + ", seed " + Seed
-                + (TraceLog.Directory != null ? ", trace in " + TraceLog.Directory : ""));
+                + (TraceLog.Directory != null ? ", trace in " + TraceLog.MatchDirectory(stem) : ""));
             DevMode.LoadMissionOrders(Mission);
             WarmUp.Catalogs();
         }
@@ -88,6 +89,7 @@ namespace Nucleus.Core
             AuditSession.WriteReport(TraceLog.MissionTime);
             StatisticsLog.End(TraceLog.MissionTime);
             TraceLog.EndSession();
+            ModLog.EndMatch();
             Started = false;
             Mission = "";
         }

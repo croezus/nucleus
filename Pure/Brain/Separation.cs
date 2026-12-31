@@ -36,6 +36,15 @@ namespace Nucleus.Pure.Brain
             return range <= 4500f && hisAtaToUs <= 45f && ownSpeed < hisSpeed * 1.15f;
         }
 
+        /// <summary>PC2: a bot out of air-to-air missiles that still carries weapons for ground targets flies away at most this long, s.</summary>
+        public const float LoadedWinchesterSeconds = 25f;
+
+        /// <summary>
+        /// PC2: whether such a bot goes back to its task: the bandit is beyond 10 km, or beyond 7 km and not <paramref name="hot"/> (nose on us).
+        /// </summary>
+        public static bool LoadedWinchesterOver(float elapsed, float range, bool hot)
+            => elapsed >= 6f && (range > 10000f || (range > 7000f && !hot));
+
         /// <summary>
         /// The fight is lost or pointless: defensive for longer than 20 + 30 × bravery s with low energy, or outnumbered and slow.
         /// Weak pilots (skill &lt; 0.5) stay until shot (FreeFalcon dogfight behaviour).

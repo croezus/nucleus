@@ -34,7 +34,7 @@ namespace Nucleus.AI.Director
         private static void OpenPackageSlots(DirectorState s, Package pkg, double now)
         {
             MissionRequest r = pkg.Request;
-            if (r.Type != MissionType.Strike || r.Stratobomb || !LateJoinOn)
+            if (r.Type != MissionType.Strike || r.Stratobomb || r.Raid || !LateJoinOn)
             {
                 return;
             }
@@ -174,7 +174,7 @@ namespace Nucleus.AI.Director
             for (int i = 0; i < s.Packages.Count && radarId != 0; i++)
             {
                 Package p = s.Packages[i];
-                if (p.Request.Type == MissionType.Sead && p.Request.TargetId == radarId && HasRole(p, MissionType.Sead))
+                if (p.Request.Type == MissionType.Sead && !p.Request.Raid && p.Request.TargetId == radarId && HasRole(p, MissionType.Sead))
                 {
                     return p;
                 }

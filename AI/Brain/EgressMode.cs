@@ -17,7 +17,7 @@ namespace Nucleus.AI.Brain
     /// (0.35) × the ALR (or 60 s). Vanilla
     /// then gets the bot back; re-attacks are left to the risk-aware target choice (<c>RiskMap.Targets</c>), and a fresh egress waits
     /// 30 s. A heavy SEAD aircraft that launched closer than its launch point (tracker #52) leaves once the salvo is out, whatever the risk:
-    /// back to that point and beyond, at the height it has. The nearest airbase may lie at the front, and a dive leads into the short-range cover.
+    /// back to that point and beyond, at the height it has; a fighter that popped up for its salvo (SP1) dives and leaves low. The nearest airbase may lie at the front, and a dive leads into the short-range cover.
     /// </summary>
     internal static class EgressMode
     {
@@ -57,6 +57,7 @@ namespace Nucleus.AI.Brain
                 GlobalPosition t = target.GlobalPosition();
                 s.SeadTarget = new XZ(t.x, t.z);
                 s.SeadPoint = s.Point;
+                s.PopUp = s.PointPopUp;
                 s.SeadTargetId = m.targetID.Id;
             }
         }
@@ -65,9 +66,9 @@ namespace Nucleus.AI.Brain
         {
             PilotBrain b = c.B;
             EgressState s = b.Egress;
-            if (!On)
+            if (!On || (!s.Active && RaidControl.Pressing(c.Bot)))
             {
-                s.Active = false;
+                s.Active = false; // a raid still has weapons for its target
                 return 0;
             }
             if (s.Active)
@@ -84,6 +85,7 @@ namespace Nucleus.AI.Brain
             if (Risk.RiskRoutes.TryCurrentSeadPoint(c.Bot, out SeadPoint point, out _))
             {
                 s.Point = point;
+                s.PointPopUp = Risk.RiskRoutes.IsPoppedUp(c.Bot);
                 s.PointAt = c.Now;
             }
             if (s.LaserOut && !LaserInFlight(c))
@@ -97,7 +99,8 @@ namespace Nucleus.AI.Brain
             }
             float alr = Risk.RiskRoutes.AlrOf(c.Bot);
             float risk = RiskHere(c);
-            bool leaves = s.Sead && SeadLaunchPoint.ShouldLeave(SeadDistance(c), s.SeadPoint.Distance, c.Now - s.ReleasedAt, Risk.RiskRoutes.AradsOf(c.Bot));
+            // A fighter leaves after its salvo from wherever it fired: it is up only for that (SP1).
+            bool leaves = s.Sead && SeadLaunchPoint.ShouldLeave(s.PopUp ? 0f : SeadDistance(c), s.SeadPoint.Distance, c.Now - s.ReleasedAt, Risk.RiskRoutes.AradsOf(c.Bot));
             if (!leaves && risk <= StartFraction * alr)
             {
                 return 0;
@@ -105,7 +108,11 @@ namespace Nucleus.AI.Brain
             s.Active = true;
             s.StartedAt = c.Now;
             s.Goal = Goal(c);
-            s.HighMsl = s.Sead && c.RadarAlt >= SeadHighMeters ? c.Self.Y : 0f;
+            s.HighMsl = s.Sead && !s.PopUp && c.RadarAlt >= SeadHighMeters ? c.Self.Y : 0f;
+            if (s.PopUp)
+            {
+                Risk.RiskRoutes.EndPopUp(c.Bot); // before the first low hold is asked for
+            }
             if (s.Sead)
             {
                 Risk.RiskRoutes.TraceSeadEgress(c.Bot, s.SeadTargetId, s.SeadPoint, SeadDistance(c), c.Self.Y);
@@ -189,6 +196,7 @@ namespace Nucleus.AI.Brain
             s.Active = false;
             s.ReleasedAt = float.NegativeInfinity;
             s.Sead = false;
+            s.PopUp = false;
             s.ReEntryAt = c.Now + ReEntrySeconds;
         }
 
@@ -268,6 +276,9 @@ namespace Nucleus.AI.Brain
         /// <summary>The launch point the bot works with, and when it was last read.</summary>
         public SeadPoint Point;
         public float PointAt = float.NegativeInfinity;
+        /// <summary>That point, and that of the last release, belong to a fighter's pop-up (SP1): it leaves low.</summary>
+        public bool PointPopUp;
+        public bool PopUp;
         /// <summary>The last release was an ARAD of a heavy SEAD aircraft: its launch point then, the target, the height to leave at (0 = low).</summary>
         public bool Sead;
         public SeadPoint SeadPoint;

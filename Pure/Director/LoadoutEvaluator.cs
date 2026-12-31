@@ -97,6 +97,10 @@ namespace Nucleus.Pure.Director
         HeavyBombing,
         /// <summary>Internal-bay-only stealth stratobombing (GPO-500, GPO-N, PAB-80LR/125/250; zero external pylons).</summary>
         Stratobomb,
+        /// <summary>A raid on a surface target: one low pass, everything released at once, few external stores (<see cref="RaidLoadout"/>).</summary>
+        RaidLow,
+        /// <summary>A raid on an aircraft: radar missiles and two infrared ones, nothing for the ground.</summary>
+        RaidAir,
     }
 
     /// <summary>Live-tunable parameters for the loadout rework (config <c>[Director.Loadout]</c>).</summary>
@@ -158,6 +162,8 @@ namespace Nucleus.Pure.Director
                 case LoadoutArchetype.GunshipCas: return "gunship_cas";
                 case LoadoutArchetype.HeavyBombing: return "heavy_bombing";
                 case LoadoutArchetype.Stratobomb: return "stratobomb";
+                case LoadoutArchetype.RaidLow: return "raid_low";
+                case LoadoutArchetype.RaidAir: return "raid_air";
                 default: return "balanced";
             }
         }
@@ -270,6 +276,18 @@ namespace Nucleus.Pure.Director
                         return 0f;
                     }
                 }
+            }
+            if (RaidLoadout.IsRaid(archetype))
+            {
+                if (mountCap.DefensiveEcm)
+                {
+                    // A pod under the wing of a stealth jet that jams by itself costs more than it brings.
+                    return current.DefensiveEcm || (carrier.HasIntegratedEcm && carrier.IsStealthBelow(stealthRcsMax)) ? 0f : RaidLoadout.EcmPodScore;
+                }
+                float factor = RaidLoadout.Factor(in w, in mountCap, archetype, kind, in current);
+                return factor <= 0f ? 0f : factor * ScoreMount(in w, in mountCap, role, kind, in target, in carrier, in current,
+                    LoadoutArchetype.Balanced, kinematicsEnabled, false, laserAvailable, capacitorAvailable, radomePowerDrawKw,
+                    preserveStealthBays, allowExternalSeadJammer, stealthRcsMax, capacitorKj);
             }
             // 0.22.9 / 0.35: defensive ECM / capacitor pods.
             // Strongly pair capacitor/APU pods with power-hungry radomes (e.g. C-75 Mercator), lasers, and offensive jammers,

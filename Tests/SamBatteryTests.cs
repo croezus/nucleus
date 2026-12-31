@@ -25,6 +25,15 @@ namespace Nucleus.Tests
             ThreatModel.CoreFractionOf(ThreatClass.SamRadar, 0.35f, range), ThreatModel.FalloffOf(ThreatClass.SamRadar, range));
 
         [Fact]
+        public void ALauncherAndTheTruckBesideItAreOneSite()
+        {
+            // 20261231_193724: SEAD was tasked with launcher 196, the ARADs went at truck 206, 62 m away.
+            Assert.True(SamBattery.SameSite(196, new XZ(-18509.6, 36052.1), 206, new XZ(-18555.1, 36094.4)));
+            Assert.True(SamBattery.SameSite(206, new XZ(0, 0), 206, new XZ(900, 0)));
+            Assert.False(SamBattery.SameSite(196, new XZ(0, 0), 186, new XZ(301, 0)));
+        }
+
+        [Fact]
         public void LaunchersAndTheirRadarAreOneSiteOnTheTruck()
         {
             // The launchers of the trace 20261229_120518, a truck between them.

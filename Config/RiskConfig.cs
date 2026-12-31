@@ -91,6 +91,7 @@ namespace Nucleus.Core
         public static ConfigEntry<float> TerminalRangeFactor;
         public static ConfigEntry<float> AradCommitFraction;
         public static ConfigEntry<bool> HighSead;
+        public static ConfigEntry<bool> SeadPopUp;
         public static ConfigEntry<bool> SeadStandoffLaunch;
         public static ConfigEntry<float> WaypointRadius;
         public static ConfigEntry<bool> RouteTransit;
@@ -288,6 +289,10 @@ namespace Nucleus.Core
             SeadStandoffLaunch = cfg.Bind(routes, "SeadStandoffLaunch", true,
                 "With HighSead: these aircraft wait, climb and launch at 65-85 % of their missile's range, on their own side, at an altitude that "
                 + "sees the radar over the terrain. Off = they wait at the package's rendezvous.");
+            SeadPopUp = cfg.Bind(routes, "SeadPopUp", true,
+                "Fighters with long-range anti-radar missiles on a SEAD sortie fly in low, climb just before their launch point until they see the "
+                + "radar, fire and leave low. At a radar whose missiles reach too far for any safe launch point (StratoLance) every SEAD aircraft "
+                + "goes to the least dangerous one and fires, whatever the risk. Off = fighters stay low, and such a radar is left alone.");
             WaypointRadius = cfg.Bind(routes, "WaypointRadiusMeters", 3000f,
                 new ConfigDescription("A waypoint counts as reached within this distance.", new AcceptableValueRange<float>(200f, 20000f)));
 

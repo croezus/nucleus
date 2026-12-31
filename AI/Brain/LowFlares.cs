@@ -44,6 +44,11 @@ namespace Nucleus.AI.Brain
                 Set(c, LowFlareAction.None, "stocked", -1);
                 return;
             }
+            if (RaidControl.Active(c.Bot))
+            {
+                Set(c, LowFlareAction.None, "raid", -1);
+                return;
+            }
             if (s.Action != LowFlareAction.Leave
                 && ((b.Bvr.Supporting && b.Launch.InFlight > 0) || b.Egress.LaserOut || StratobombMode.IsInDive(b)))
             {

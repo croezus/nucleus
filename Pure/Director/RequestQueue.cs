@@ -28,6 +28,14 @@ namespace Nucleus.Pure.Director
         /// <summary>True when this Intercept request is a coordinated high-altitude Scimitar hunt against an enemy AWACS.</summary>
         public bool AwacsHunt;
 
+        /// <summary>A deliberately risky attack (<see cref="RaidPolicy"/>): none of the ordinary risk checks apply.</summary>
+        public bool Raid => RaidPolicy.IsRaid(TaskId);
+        public RaidKind RaidKind;
+        /// <summary>The last evaluation of the raid, with the loss probability and weapon price it was made for.</summary>
+        public RaidVerdict RaidVerdict;
+        public float RaidLoss;
+        public float RaidWeapons;
+
         /// <summary>Flight slot index (0 or 1) for multi-axis AWACS hunt coordination.</summary>
         public byte AwacsHuntSlot;
 
@@ -280,7 +288,7 @@ namespace Nucleus.Pure.Director
             {
                 return 3;
             }
-            if (HvtPolicy.IsHvtTask(r.TaskId))
+            if (HvtPolicy.IsHvtTask(r.TaskId) || r.Raid)
             {
                 return 1;
             }

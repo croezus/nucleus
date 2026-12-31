@@ -2278,6 +2278,22 @@ namespace Nucleus.AI.Brain
             return false;
         }
 
+        /// <summary>BZ2: vanilla flies the attack run of a raid; flares and jammer work beside it.</summary>
+        public static void TickAttackRun(BrainContext c)
+        {
+            RaidState s = c.B.Raid;
+            if (RaidControl.InAttackRun(c.Bot))
+            {
+                s.Countermeasures = true;
+                TickParallelCountermeasures(c);
+            }
+            else if (s.Countermeasures)
+            {
+                s.Countermeasures = false;
+                Executor.ReleaseCountermeasures(c);
+            }
+        }
+
         private static void TickParallelCountermeasures(BrainContext c)
         {
             // A closer optical missile must not take the jammer or the flares away from the missile behind it.

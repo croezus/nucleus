@@ -260,13 +260,58 @@ namespace Nucleus.AI.Director
                 MissionType role = wd.LaserBmd ? MissionType.Awacs : wd.Role;
                 StrikeKind kind = wd.Kind;
                 bool isStratobomb = role == MissionType.Strike && wd.Stratobomb;
-                if ((!isStratobomb && !lt.SmartCompose && HasStandardFit(typeIndex, abIndex, role, wd.ThreatRange, kind))
-                    || HasComposed(typeIndex, abIndex, role, isStratobomb, kind))
+                bool raid = wd.Raid != RaidKind.None;
+                if ((!isStratobomb && !raid && !lt.SmartCompose && HasStandardFit(typeIndex, abIndex, role, wd.ThreatRange, kind))
+                    || HasComposed(typeIndex, abIndex, role, isStratobomb, kind, raid))
                 {
                     continue;
                 }
                 Loadout fallback = first != null ? first.loadout : null;
                 ComposedScratch.Clear();
+                if (raid)
+                {
+                    // BZ3: no fallback, a pylon without a use in one pass stays empty.
+                    LoadoutArchetype raidArch = RaidLoadout.For(wd.Raid);
+                    Loadout composed = RaidLoadout.AircraftFactor(def.value, wd.RaidMaxHull, in kinematics) <= 0f ? null
+                        : EcmPods.Ensure(Compose(wm, ab, hq, role, kind, in wd.TargetProfile, in kinematics, raidArch, null, lt, null, false, false, in eco), def, wm, hq);
+                    Capability cap = composed != null ? CapabilityReader.Of(composed, wm) : default;
+                    if (composed == null || cap.Fit(role, wd.ThreatRange, kind, in wd.TargetProfile, in kinematics, lt.KinematicsPreference) <= 0f)
+                    {
+                        continue;
+                    }
+                    Options.Add(new SortieOption
+                    {
+                        Type = typeIndex,
+                        Loadout = AddLoadout(composed, ap.DefaultFuelLevel, "composed:" + LoadoutEvaluator.ArchetypeName(raidArch)),
+                        Airbase = abIndex,
+                        AirbasePos = pos,
+                        Cap = cap,
+                        Composed = true,
+                        ComposedFor = role,
+                        ComposedKind = kind,
+                        CleanRcs = cleanRcs,
+                        FlameoutAlt = flameoutAlt,
+                        AirbaseUndetected = airbaseUndetected,
+                        HasRoles = hasRoles,
+                        WorthCost = worthCost,
+                        Roles = roles,
+                        Fuel = fuelSpec,
+                        ActiveSameType = activeSame,
+                        Kinematics = kinematics,
+                        Archetype = raidArch,
+                        Hull = def.value,
+                        RecentFactor = 1f,
+                        Cost = eco.Enabled ? new SortieCost
+                        {
+                            HullPurchaseCost = hullPurchaseCost,
+                            HullReplacementValue = def.value,
+                            LoadoutCost = DirectorEconomy.ComputeLoadoutCost(def, composed),
+                        } : default,
+                        UsesDirectorOwnedHull = usesOwned,
+                        LastReserve = lastReserve, TypeName = def.unitName,
+                    });
+                    continue;
+                }
                 if (isStratobomb)
                 {
                     if (StratobombRoutes.On && !StratobombRoutes.FromAirbase(hq, ab, pos, def, wd.Target).Hidden)
@@ -501,13 +546,14 @@ namespace Nucleus.AI.Director
             return false;
         }
 
-        private static bool HasComposed(int typeIndex, int abIndex, MissionType role, bool stratobomb = false, StrikeKind kind = StrikeKind.General)
+        private static bool HasComposed(int typeIndex, int abIndex, MissionType role, bool stratobomb = false, StrikeKind kind = StrikeKind.General,
+            bool raid = false)
         {
             for (int i = _pairStart; i < Options.Count; i++)
             {
                 SortieOption o = Options[i];
                 if (o.Type == typeIndex && o.Airbase == abIndex && o.Composed && !o.ExternalForRequest && o.ComposedFor == role
-                    && (o.Archetype == LoadoutArchetype.Stratobomb) == stratobomb
+                    && (o.Archetype == LoadoutArchetype.Stratobomb) == stratobomb && RaidLoadout.IsRaid(o.Archetype) == raid
                     && (role != MissionType.Strike || stratobomb || o.ComposedKind == kind))
                 {
                     return true;

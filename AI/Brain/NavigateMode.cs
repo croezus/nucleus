@@ -111,8 +111,9 @@ namespace Nucleus.AI.Brain
             goal = MaskSteering.Bend(c, goal, height, followTerrain && !s.ToStation);
             // Before the climb-angle limits below: they lower both. Under 1500 m the executor follows the terrain at the hold height.
             float toGain = followTerrain || c.RadarAlt < 1500f ? height - c.RadarAlt : goal.y - c.Self.Y;
-            height = NavigatePolicy.ClimbHold(height, c.RadarAlt, c.Speed, c.Corner, c.GLimit);
-            Vec3 point = NavigatePolicy.ClimbPoint(c.Self, BrainContext.V(goal), c.Speed, c.Corner);
+            float climbDeg = Risk.RiskRoutes.IsPoppedUp(c.Bot) ? SeadPopUp.MaxClimbDeg : NavigatePolicy.MaxClimbDeg;
+            height = NavigatePolicy.ClimbHold(height, c.RadarAlt, c.Speed, c.Corner, c.GLimit, climbDeg);
+            Vec3 point = NavigatePolicy.ClimbPoint(c.Self, BrainContext.V(goal), c.Speed, c.Corner, climbDeg);
             Maneuver man = Maneuver.To(point, 0f, Effort, height, followTerrain);
             man.ClimbMeters = toGain;
             if (c.RadarAlt > 1500f && AuxSystems.OnLaserSteady(c.Bot) && !BrainAccess.NearExclusionZone(c.Aircraft.autopilot))
@@ -135,11 +136,11 @@ namespace Nucleus.AI.Brain
             }
             uint id = target.persistentID.Id;
             float handOver = NavigatePolicy.HandOverDistance(wi.targetRequirements.maxRange, wi.bomb && !wi.glideBomb, wi.gun, c.RadarAlt);
-            if (Risk.RiskRoutes.HoldsHigh(c.Bot, c.Aircraft, out _, out _))
+            if (Risk.RiskRoutes.WaitsAtSeadPoint(c.Bot, target.persistentID.Id) || Risk.RiskRoutes.HoldsHigh(c.Bot, c.Aircraft, out _, out _))
             {
                 // Vanilla only takes over to shoot (its attack mode changes) or for the last part: it cannot hold more than 8000 m.
                 handOver = Risk.RiskRoutes.WaitsAtSeadPoint(c.Bot, target.persistentID.Id)
-                    ? 0f // climbs at its launch point first
+                    ? 0f // climbs at or toward its launch point first
                     : Mathf.Min(handOver, Risk.RiskRoutes.CommitRange(wi));
             }
             if (NavigatePolicy.FliesToTarget(FastMath.Distance(pos, c.Aircraft.GlobalPosition()), handOver, s.HandedOver == id))
