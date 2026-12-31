@@ -21,6 +21,7 @@ Finally, the mod is **completely vanilla compatible!** Only the host needs to do
 ## Some other features
 
  If I were to list the entire feature-list, it absolutely would not fit within this description!
+ ## Find the full manual [here](https://github.com/croezus/nucleus/blob/master/Guide/Nucleus-Pilot-Manual-Dark.pdf)!
 Therefore, here's a few standout ones along with some previous ones relisted (and somewhat expanded):
 
 - Generally much more intelligent decision-making for individual AI
