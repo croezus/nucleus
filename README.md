@@ -105,7 +105,7 @@ Improved AI is detected too: it then rearms the ground vehicles, and Nucleus doe
 
 ## Reporting a bug & providing feedback
 
-Feedback is HIGHLY IN NEED! Not just in bugs, but also general! Here's how you 
+Feedback is HIGHLY IN NEED! Not just in bugs, but also general! Here's how you can help report!
 
 1. Press Ctrl + Shift + B to create a bookmark. This creates a reference point in the logs for a specific unit at a specific time. Remember the bookmark number, or open the debug overlay (Ctrl + Shift + B) and go to system to view your previously made bookmarks.
 2. Open an issue with the version, the mission, what you saw and what you expected for bugs, or in general what feedback you would like to provide! Remember to attach the bookmark number!
